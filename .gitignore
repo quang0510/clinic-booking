@@ -1,0 +1,23 @@
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+.idea/
+*.iml
+.vscode/
+.env
+.env.local
+*.log
+
+# Microsoft Office temporary lock files
+~$*
+
+# Frontend (Vite / React)
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+
+# OS files
+.DS_Store
+Thumbs.db

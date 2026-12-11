@@ -1,0 +1,11 @@
+# Profile chạy thử cục bộ với H2 (chế độ tương thích PostgreSQL) khi chưa bật Docker
+spring:
+  datasource:
+    url: jdbc:h2:mem:clinic_booking;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
