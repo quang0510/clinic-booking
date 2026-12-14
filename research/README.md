@@ -13,3 +13,4 @@ Thư mục này lưu lại nhật ký các công việc (task) mà bạn yêu c�
 - [2026-12-09.md](./2026-12-09.md) — Đặc tả SRS, bộ Skills, khởi tạo khung Spring Boot, xuất tài liệu kế hoạch & báo cáo.
 - [2026-12-10.md](./2026-12-10.md) — Thiết kế đầy đủ schema CSDL (Flyway V3), dữ liệu mẫu (V4) và test migration.
 - [2026-12-11.md](./2026-12-11.md) — Kiểm tra nhật ký dự án và thiết lập thư mục `research/` theo dõi công việc hằng ngày.
+- [2026-12-14.md](./2026-12-14.md) — Hoàn thành Task T07: API Đăng ký bệnh nhân, Đăng nhập (khóa 5 lần sai/15 phút), Làm mới token & Đăng xuất kèm 14 test mới.

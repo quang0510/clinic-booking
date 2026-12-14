@@ -1,0 +1,135 @@
+package com.clinic.booking.controller;
+
+import com.clinic.booking.dto.auth.AuthResponse;
+import com.clinic.booking.dto.auth.LoginRequest;
+import com.clinic.booking.dto.auth.LogoutRequest;
+import com.clinic.booking.dto.auth.RefreshTokenRequest;
+import com.clinic.booking.dto.auth.RegisterRequest;
+import com.clinic.booking.dto.auth.RegisterResponse;
+import com.clinic.booking.security.ClinicUserDetails;
+import com.clinic.booking.security.JwtService;
+import com.clinic.booking.service.AuthService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Duration;
+
+@RestController
+@RequestMapping("/api/v1/auth")
+@RequiredArgsConstructor
+@Tag(name = "Authentication", description = "Đăng ký bệnh nhân, đăng nhập, làm mới token và đăng xuất (FR-AUTH-01..03)")
+public class AuthController {
+
+    public static final String REFRESH_TOKEN_COOKIE_NAME = "refresh_token";
+    private static final String REFRESH_COOKIE_PATH = "/api/v1/auth";
+
+    private final AuthService authService;
+    private final JwtService jwtService;
+
+    @Value("${app.jwt.cookie-secure:false}")
+    private boolean cookieSecure;
+
+    @PostMapping("/register")
+    @Operation(summary = "Đăng ký tài khoản bệnh nhân mới (FR-AUTH-01)")
+    public ResponseEntity<RegisterResponse> register(
+            @Valid @RequestBody RegisterRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        RegisterResponse response = authService.register(request, extractClientIp(httpRequest));
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/login")
+    @Operation(summary = "Đăng nhập và cấp JWT Access/Refresh Token (FR-AUTH-02)")
+    public ResponseEntity<AuthResponse> login(
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AuthResponse response = authService.login(request, extractClientIp(httpRequest));
+        ResponseCookie cookie = buildRefreshCookie(response.refreshToken(), jwtService.getRefreshExpirationSeconds());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .body(response);
+    }
+
+    @PostMapping("/refresh")
+    @Operation(summary = "Làm mới Access Token bằng Refresh Token (FR-AUTH-02 A1)")
+    public ResponseEntity<AuthResponse> refresh(
+            @RequestBody(required = false) RefreshTokenRequest request,
+            @CookieValue(name = REFRESH_TOKEN_COOKIE_NAME, required = false) String refreshTokenCookie,
+            HttpServletRequest httpRequest
+    ) {
+        String rawRefreshToken = resolveRefreshToken(
+                request != null ? request.refreshToken() : null,
+                refreshTokenCookie
+        );
+        AuthResponse response = authService.refreshToken(rawRefreshToken, extractClientIp(httpRequest));
+        ResponseCookie cookie = buildRefreshCookie(response.refreshToken(), jwtService.getRefreshExpirationSeconds());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .body(response);
+    }
+
+    @PostMapping("/logout")
+    @Operation(summary = "Đăng xuất và thu hồi Refresh Token (FR-AUTH-03)")
+    public ResponseEntity<Void> logout(
+            @RequestBody(required = false) LogoutRequest request,
+            @CookieValue(name = REFRESH_TOKEN_COOKIE_NAME, required = false) String refreshTokenCookie,
+            @AuthenticationPrincipal ClinicUserDetails userDetails,
+            HttpServletRequest httpRequest
+    ) {
+        String rawRefreshToken = resolveRefreshToken(
+                request != null ? request.refreshToken() : null,
+                refreshTokenCookie
+        );
+        Long authenticatedUserId = userDetails != null ? userDetails.getId() : null;
+        authService.logout(rawRefreshToken, authenticatedUserId, extractClientIp(httpRequest));
+
+        ResponseCookie clearedCookie = buildRefreshCookie("", 0);
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, clearedCookie.toString())
+                .build();
+    }
+
+    private String resolveRefreshToken(String bodyToken, String cookieToken) {
+        if (bodyToken != null && !bodyToken.isBlank()) {
+            return bodyToken.trim();
+        }
+        if (cookieToken != null && !cookieToken.isBlank()) {
+            return cookieToken.trim();
+        }
+        return null;
+    }
+
+    private ResponseCookie buildRefreshCookie(String value, long maxAgeSeconds) {
+        return ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, value)
+                .httpOnly(true)
+                .secure(cookieSecure)
+                .sameSite("Lax")
+                .path(REFRESH_COOKIE_PATH)
+                .maxAge(Duration.ofSeconds(maxAgeSeconds))
+                .build();
+    }
+
+    private String extractClientIp(HttpServletRequest request) {
+        String forwardedFor = request.getHeader("X-Forwarded-For");
+        if (forwardedFor != null && !forwardedFor.isBlank()) {
+            return forwardedFor.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
+    }
+}

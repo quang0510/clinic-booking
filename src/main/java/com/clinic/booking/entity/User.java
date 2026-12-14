@@ -60,6 +60,9 @@ public class User {
     @Builder.Default
     private Integer failedLoginAttempts = 0;
 
+    @Column(name = "first_failed_login_at")
+    private LocalDateTime firstFailedLoginAt;
+
     @Column(name = "locked_until")
     private LocalDateTime lockedUntil;
 

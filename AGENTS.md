@@ -148,3 +148,13 @@ Sau khi hoàn thành **mỗi task / yêu cầu của người dùng** trong dự
    - Chi tiết công việc AI đã thực hiện.
    - Danh sách file tạo mới, chỉnh sửa hoặc kết quả kiểm chứng (nếu có).
 3. **Cập nhật mục lục:** Nếu tạo file ngày mới, cập nhật thêm dòng tương ứng trong `research/README.md`.
+
+---
+
+## 8. Quy tắc bắt buộc — Commit & Push Git sau mỗi task
+
+Sau khi hoàn thành **mỗi task** (đã chạy kiểm thử xanh và đã cập nhật nhật ký `research/YYYY-MM-DD.md`), AI **bắt buộc** thực hiện commit và đẩy mã nguồn lên remote GitHub (`origin main`):
+
+1. Kiểm tra `git status` để chắc chắn không commit nhầm bí mật cấu hình (`.env`, API key thật) hay file tạm Office (`~$*`).
+2. Tạo commit với thông điệp rõ ràng theo Conventional Commits có gắn mã task (ví dụ: `feat(auth): implement patient registration, login lockout and logout (T07)`).
+3. Chạy `git push origin main` và báo lại mã commit cho người dùng.
