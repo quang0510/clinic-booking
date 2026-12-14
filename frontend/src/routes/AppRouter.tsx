@@ -3,6 +3,7 @@ import { AppLayout } from '../components/AppLayout';
 import { ScreenPlaceholder } from '../components/ScreenPlaceholder';
 import { ForbiddenPage } from '../pages/common/ForbiddenPage';
 import { NotFoundPage } from '../pages/common/NotFoundPage';
+import { AiTriagePage } from '../pages/patient/AiTriagePage';
 import { DoctorDetailPage } from '../pages/public/DoctorDetailPage';
 import { ForgotPasswordPage } from '../pages/public/ForgotPasswordPage';
 import { HomePage } from '../pages/public/HomePage';
@@ -23,17 +24,7 @@ export function AppRouter() {
 
         {/* Patient screens: SCR-03, SCR-04, SCR-05 */}
         <Route element={<ProtectedRoute allowedRoles={['PATIENT']} />}>
-          <Route
-            path="/patient/ai-triage"
-            element={
-              <ScreenPlaceholder
-                screenCode="SCR-03"
-                title="Trợ lý AI Gợi ý chuyên khoa"
-                description="Nhập triệu chứng để AI gợi ý chuyên khoa tham khảo, phát hiện dấu hiệu cấp cứu 115 và chuyển nhanh sang đặt lịch."
-                plannedTask="Task T35"
-              />
-            }
-          />
+          <Route path="/patient/ai-triage" element={<AiTriagePage />} />
           <Route
             path="/patient/booking"
             element={

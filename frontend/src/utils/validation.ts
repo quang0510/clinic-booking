@@ -1,3 +1,4 @@
+import type { SpecialtySuggestionRequest } from '../types/ai';
 import type { LoginRequest, RegisterRequest } from '../types/auth';
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -81,6 +82,31 @@ export function validateRegisterForm(values: RegisterRequest): Record<string, st
 
   if (!values.acceptTerms) {
     errors.acceptTerms = 'Bạn phải đồng ý với chính sách bảo mật dữ liệu y tế.';
+  }
+
+  return errors;
+}
+
+export function validateSymptomSuggestionForm(
+  values: SpecialtySuggestionRequest,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const trimmedSymptoms = values.symptoms.trim();
+  const hasMeaningfulLetters = /[\p{L}\p{N}]/u.test(trimmedSymptoms);
+
+  if (!trimmedSymptoms) {
+    errors.symptoms = 'Vui lòng nhập mô tả triệu chứng của bạn.';
+  } else if (!hasMeaningfulLetters) {
+    errors.symptoms = 'Mô tả triệu chứng không được chỉ chứa ký tự đặc biệt.';
+  } else if (trimmedSymptoms.length < 10) {
+    errors.symptoms = 'Mô tả triệu chứng cần ít nhất 10 ký tự để AI phân tích chính xác hơn.';
+  } else if (trimmedSymptoms.length > 1000) {
+    errors.symptoms = 'Mô tả triệu chứng không được vượt quá 1000 ký tự.';
+  }
+
+  const trimmedDuration = values.duration?.trim() ?? '';
+  if (trimmedDuration.length > 100) {
+    errors.duration = 'Thời gian khởi phát không được vượt quá 100 ký tự.';
   }
 
   return errors;

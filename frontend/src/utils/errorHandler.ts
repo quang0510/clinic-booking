@@ -32,7 +32,9 @@ export function normalizeApiError(error: unknown): NormalizedApiError {
           ? 'Bạn không có quyền thực hiện thao tác này.'
           : response.status === 423
             ? 'Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần. Vui lòng thử lại sau 15 phút.'
-            : 'Đã xảy ra lỗi khi xử lý yêu cầu. Vui lòng thử lại.';
+            : response.status === 429
+              ? 'Bạn đã đạt giới hạn 10 lần gợi ý AI hôm nay, vui lòng tự chọn chuyên khoa.'
+              : 'Đã xảy ra lỗi khi xử lý yêu cầu. Vui lòng thử lại.';
 
     return {
       status: data?.status ?? response.status,

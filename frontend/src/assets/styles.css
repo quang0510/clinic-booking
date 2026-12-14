@@ -1586,3 +1586,479 @@ textarea {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+
+/* ===== SCR-03: Trợ lý AI Gợi ý chuyên khoa ===== */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ai-triage-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ai-triage-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: linear-gradient(180deg, #ffffff 0%, #f0fdfa 100%);
+  border-color: var(--color-primary-border);
+}
+
+.ai-triage-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-triage-title {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.3;
+  color: var(--color-text);
+}
+
+.ai-triage-subtitle {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--color-text-secondary);
+  max-width: 820px;
+}
+
+.ai-privacy-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-info-bg);
+  border: 1px solid var(--color-info-border);
+  color: var(--color-info);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.ai-privacy-notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ai-triage-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.ai-form-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ai-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ai-char-counter {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-char-counter.is-warning {
+  color: var(--color-warning);
+}
+
+.ai-textarea {
+  resize: vertical;
+  min-height: 120px;
+  line-height: 1.5;
+}
+
+.ai-sample-chips {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.ai-sample-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.ai-sample-chip {
+  text-align: left;
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--color-border-strong);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.ai-sample-chip:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.ai-meta-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ai-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ai-preset-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ai-preset-btn:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.ai-preset-btn.is-active {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.ai-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.ai-result-column,
+.ai-results-stack,
+.ai-specialty-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Banner đỏ khẩn cấp 115 (isEmergency = true) */
+.ai-emergency-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: var(--radius-lg);
+  background: #dc2626;
+  border: 2px solid #991b1b;
+  color: #ffffff;
+  box-shadow: 0 10px 24px rgba(220, 38, 38, 0.28);
+}
+
+.ai-emergency-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.18);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ai-emergency-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-emergency-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.ai-emergency-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #fef2f2;
+}
+
+.ai-emergency-actions {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ai-btn-emergency {
+  background: #ffffff;
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.ai-btn-emergency:hover {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+/* Khung cảnh báo tham khảo bắt buộc (Disclaimer - BR-20) */
+.ai-disclaimer-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: #fffbeb;
+  border: 1.5px solid #f59e0b;
+  color: #92400e;
+}
+
+.ai-disclaimer-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #d97706;
+}
+
+.ai-disclaimer-title {
+  margin: 0 0 3px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #92400e;
+}
+
+.ai-disclaimer-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: #78350f;
+}
+
+.ai-loading-card,
+.ai-fallback-error-card,
+.ai-offtopic-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ai-fallback-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Thẻ chuyên khoa gợi ý & thanh độ tin cậy */
+.ai-specialty-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-left: 4px solid var(--color-primary);
+}
+
+.ai-specialty-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ai-specialty-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-specialty-code {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.ai-specialty-name {
+  margin: 6px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.ai-confidence-pill {
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.ai-confidence-pill.tone-high {
+  background: var(--slot-available-bg);
+  color: var(--slot-available-text);
+}
+
+.ai-confidence-pill.tone-medium {
+  background: var(--status-confirmed-bg);
+  color: var(--status-confirmed-text);
+}
+
+.ai-confidence-pill.tone-low {
+  background: var(--status-pending-bg);
+  color: var(--status-pending-text);
+}
+
+.ai-confidence-label {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ai-confidence-value {
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  overflow: hidden;
+}
+
+.ai-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.ai-progress-fill.tone-high {
+  background: #16a34a;
+}
+
+.ai-progress-fill.tone-medium {
+  background: #0284c7;
+}
+
+.ai-progress-fill.tone-low {
+  background: #d97706;
+}
+
+.ai-specialty-reason {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.ai-specialty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+
+.ai-followup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--color-surface-muted);
+}
+
+.ai-followup-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-primary);
+}
+
+.ai-followup-header h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--color-text);
+}
+
+.ai-followup-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--color-text-secondary);
+}
+
+.ai-followup-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ai-followup-list li svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--color-primary);
+}
+
+@media (max-width: 1024px) {
+  .ai-triage-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .ai-triage-title {
+    font-size: 20px;
+  }
+
+  .ai-emergency-banner {
+    flex-direction: column;
+    padding: 16px;
+  }
+
+  .ai-form-actions .btn,
+  .ai-specialty-actions .btn,
+  .ai-fallback-links .btn {
+    width: 100%;
+  }
+}
