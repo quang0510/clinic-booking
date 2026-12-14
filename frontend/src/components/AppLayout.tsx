@@ -19,6 +19,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { ROLE_LABELS, type Role } from '../types/auth';
+import { NotificationBell } from './NotificationBell';
 
 interface NavItem {
   to: string;
@@ -130,6 +131,7 @@ export function AppLayout() {
           <div className="header-actions">
             {isAuthenticated && user ? (
               <>
+                <NotificationBell />
                 <div className="user-pill" title={`${user.fullName} (${ROLE_LABELS[user.role]})`}>
                   <span className="user-avatar" aria-hidden="true">
                     {getInitials(user.fullName)}

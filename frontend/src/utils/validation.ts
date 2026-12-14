@@ -1,5 +1,7 @@
 import type { SpecialtySuggestionRequest } from '../types/ai';
 import type { LoginRequest, RegisterRequest } from '../types/auth';
+import type { ChangePasswordPayload, UpdatePatientProfileRequest } from '../types/patient';
+import { getClinicDateISO } from './dateTime';
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const VN_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
@@ -107,6 +109,102 @@ export function validateSymptomSuggestionForm(
   const trimmedDuration = values.duration?.trim() ?? '';
   if (trimmedDuration.length > 100) {
     errors.duration = 'Thời gian khởi phát không được vượt quá 100 ký tự.';
+  }
+
+  return errors;
+}
+
+export function validateCancelReason(reason: string): string | null {
+  const trimmed = reason.trim();
+  if (!trimmed) {
+    return 'Vui lòng nhập lý do hủy lịch khám.';
+  }
+  if (trimmed.length < 5) {
+    return 'Lý do hủy lịch cần tối thiểu 5 ký tự.';
+  }
+  if (trimmed.length > 500) {
+    return 'Lý do hủy lịch không được vượt quá 500 ký tự.';
+  }
+  return null;
+}
+
+export function validatePatientProfileForm(
+  values: UpdatePatientProfileRequest,
+  todayISO = getClinicDateISO(0),
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const fullName = values.fullName.trim();
+  const phone = values.phone.trim();
+  const dob = values.dateOfBirth.trim();
+  const emergencyPhone = values.emergencyContactPhone.trim();
+
+  if (!fullName) {
+    errors.fullName = 'Họ tên không được để trống.';
+  } else if (fullName.length < 2 || fullName.length > 100) {
+    errors.fullName = 'Họ tên phải có độ dài từ 2 đến 100 ký tự.';
+  }
+
+  if (!phone) {
+    errors.phone = 'Số điện thoại không được để trống.';
+  } else if (!VN_PHONE_REGEX.test(phone)) {
+    errors.phone = 'Số điện thoại phải đúng định dạng Việt Nam (bắt đầu bằng 0 hoặc +84).';
+  }
+
+  if (dob) {
+    const yearNum = Number(dob.slice(0, 4));
+    if (dob >= todayISO) {
+      errors.dateOfBirth = 'Ngày sinh phải nhỏ hơn ngày hiện tại.';
+    } else if (!Number.isFinite(yearNum) || yearNum < 1900) {
+      errors.dateOfBirth = 'Năm sinh không hợp lệ (phải từ năm 1900 trở đi).';
+    }
+  }
+
+  if (values.address.trim().length > 255) {
+    errors.address = 'Địa chỉ không được vượt quá 255 ký tự.';
+  }
+
+  if (values.allergies.trim().length > 1000) {
+    errors.allergies = 'Tiền sử dị ứng không được vượt quá 1000 ký tự.';
+  }
+
+  if (values.chronicConditions.trim().length > 1000) {
+    errors.chronicConditions = 'Bệnh lý nền không được vượt quá 1000 ký tự.';
+  }
+
+  if (values.emergencyContactName.trim().length > 100) {
+    errors.emergencyContactName = 'Tên người liên hệ khẩn cấp không được vượt quá 100 ký tự.';
+  }
+
+  if (emergencyPhone && !VN_PHONE_REGEX.test(emergencyPhone)) {
+    errors.emergencyContactPhone =
+      'Số điện thoại liên hệ khẩn cấp phải đúng định dạng Việt Nam.';
+  }
+
+  return errors;
+}
+
+export function validateChangePasswordForm(
+  values: ChangePasswordPayload,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+
+  if (!values.currentPassword) {
+    errors.currentPassword = 'Mật khẩu hiện tại không được để trống.';
+  }
+
+  if (!values.newPassword) {
+    errors.newPassword = 'Mật khẩu mới không được để trống.';
+  } else if (!STRONG_PASSWORD_REGEX.test(values.newPassword)) {
+    errors.newPassword =
+      'Mật khẩu mới dài 8–64 ký tự, gồm ít nhất 1 chữ hoa, 1 chữ thường, 1 chữ số và 1 ký tự đặc biệt.';
+  } else if (values.currentPassword && values.newPassword === values.currentPassword) {
+    errors.newPassword = 'Mật khẩu mới phải khác mật khẩu hiện tại.';
+  }
+
+  if (!values.confirmPassword) {
+    errors.confirmPassword = 'Xác nhận mật khẩu mới không được để trống.';
+  } else if (values.confirmPassword !== values.newPassword) {
+    errors.confirmPassword = 'Mật khẩu xác nhận không khớp.';
   }
 
   return errors;

@@ -3,7 +3,11 @@ import { AppLayout } from '../components/AppLayout';
 import { ScreenPlaceholder } from '../components/ScreenPlaceholder';
 import { ForbiddenPage } from '../pages/common/ForbiddenPage';
 import { NotFoundPage } from '../pages/common/NotFoundPage';
+import { NotificationsPage } from '../pages/common/NotificationsPage';
+import { ProfilePage } from '../pages/common/ProfilePage';
 import { AiTriagePage } from '../pages/patient/AiTriagePage';
+import { BookingWizardPage } from '../pages/patient/BookingWizardPage';
+import { MyAppointmentsPage } from '../pages/patient/MyAppointmentsPage';
 import { DoctorDetailPage } from '../pages/public/DoctorDetailPage';
 import { ForgotPasswordPage } from '../pages/public/ForgotPasswordPage';
 import { HomePage } from '../pages/public/HomePage';
@@ -25,54 +29,14 @@ export function AppRouter() {
         {/* Patient screens: SCR-03, SCR-04, SCR-05 */}
         <Route element={<ProtectedRoute allowedRoles={['PATIENT']} />}>
           <Route path="/patient/ai-triage" element={<AiTriagePage />} />
-          <Route
-            path="/patient/booking"
-            element={
-              <ScreenPlaceholder
-                screenCode="SCR-04"
-                title="Wizard Đặt lịch khám 3 bước"
-                description="Chọn chuyên khoa & bác sĩ, chọn khung giờ trống chống trùng lịch và xác nhận đặt hẹn."
-                plannedTask="Task T36"
-              />
-            }
-          />
-          <Route
-            path="/patient/appointments"
-            element={
-              <ScreenPlaceholder
-                screenCode="SCR-05"
-                title="Lịch khám của tôi & Hồ sơ sức khỏe"
-                description="Theo dõi lịch hẹn sắp tới, hủy/đổi lịch khám và xem hồ sơ bệnh án điện tử cá nhân."
-                plannedTask="Task T36"
-              />
-            }
-          />
+          <Route path="/patient/booking" element={<BookingWizardPage />} />
+          <Route path="/patient/appointments" element={<MyAppointmentsPage />} />
         </Route>
 
         {/* Common authenticated screens: SCR-06 */}
         <Route element={<ProtectedRoute allowedRoles={['PATIENT', 'DOCTOR', 'RECEPTIONIST', 'ADMIN']} />}>
-          <Route
-            path="/profile"
-            element={
-              <ScreenPlaceholder
-                screenCode="SCR-06"
-                title="Hồ sơ cá nhân & Bảo mật tài khoản"
-                description="Cập nhật thông tin cá nhân, tiền sử dị ứng (bệnh nhân) và đổi mật khẩu."
-                plannedTask="Task T36"
-              />
-            }
-          />
-          <Route
-            path="/notifications"
-            element={
-              <ScreenPlaceholder
-                screenCode="SCR-06"
-                title="Trung tâm thông báo"
-                description="Xem thông báo xác nhận lịch, nhắc lịch tự động và cập nhật từ phòng khám."
-                plannedTask="Task T36"
-              />
-            }
-          />
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
         </Route>
 
         {/* Receptionist screen: SCR-07 */}

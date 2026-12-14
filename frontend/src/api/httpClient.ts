@@ -25,6 +25,7 @@ export const httpClient = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
   timeout: 15000,
+  adapter: import.meta.env.MODE === 'test' ? 'fetch' : undefined,
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -35,6 +36,7 @@ const refreshClient = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
   timeout: 15000,
+  adapter: import.meta.env.MODE === 'test' ? 'fetch' : undefined,
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',

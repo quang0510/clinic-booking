@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { buildLocalFallbackSuggestion } from '../api/aiApi';
 import { formatDateTimeVN, formatDateVN, formatTimeVN } from '../utils/dateTime';
 import { normalizeApiError } from '../utils/errorHandler';
-import { validateSymptomSuggestionForm } from '../utils/validation';
+import {
+  validateCancelReason,
+  validateChangePasswordForm,
+  validatePatientProfileForm,
+  validateSymptomSuggestionForm,
+} from '../utils/validation';
 
 describe('dateTime & errorHandler utilities', () => {
   it('định dạng ngày giờ chuẩn theo múi giờ Asia/Ho_Chi_Minh (+07:00)', () => {
@@ -79,5 +84,36 @@ describe('dateTime & errorHandler utilities', () => {
     });
     expect(offTopic.isOffTopic).toBe(true);
     expect(offTopic.suggestedSpecialties).toEqual([]);
+  });
+
+  it('kiểm tra validation hồ sơ sức khỏe cá nhân (FR-PAT-01), lý do hủy lịch (FR-BOK-03) và đổi mật khẩu (FR-AUTH-05)', () => {
+    expect(
+      validatePatientProfileForm(
+        {
+          fullName: 'Nguyễn Minh Khôi',
+          phone: '0913000001',
+          dateOfBirth: '2030-01-01',
+          gender: 'MALE',
+          address: 'Hà Nội',
+          bloodType: 'O+',
+          allergies: '',
+          chronicConditions: '',
+          emergencyContactName: '',
+          emergencyContactPhone: '',
+        },
+        '2026-12-14',
+      ).dateOfBirth,
+    ).toContain('Ngày sinh phải nhỏ hơn ngày hiện tại');
+
+    expect(validateCancelReason('Bận')).toContain('tối thiểu 5 ký tự');
+    expect(validateCancelReason('Bận việc gia đình đột xuất')).toBeNull();
+
+    expect(
+      validateChangePasswordForm({
+        currentPassword: 'OldPassword1!',
+        newPassword: 'OldPassword1!',
+        confirmPassword: 'OldPassword1!',
+      }).newPassword,
+    ).toContain('khác mật khẩu hiện tại');
   });
 });

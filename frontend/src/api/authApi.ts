@@ -4,6 +4,7 @@ import type {
   RegisterRequest,
   RegisterResponse,
 } from '../types/auth';
+import type { ChangePasswordPayload, MessageResponse } from '../types/patient';
 import { httpClient } from './httpClient';
 
 export const authApi = {
@@ -27,5 +28,10 @@ export const authApi = {
 
   async logout(refreshToken?: string): Promise<void> {
     await httpClient.post('/auth/logout', refreshToken ? { refreshToken } : {});
+  },
+
+  async changePassword(payload: ChangePasswordPayload): Promise<MessageResponse> {
+    const { data } = await httpClient.post<MessageResponse>('/auth/change-password', payload);
+    return data;
   },
 };

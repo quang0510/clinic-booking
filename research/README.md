@@ -13,4 +13,4 @@ Thư mục này lưu lại nhật ký các công việc (task) mà bạn yêu c�
 - [2026-12-09.md](./2026-12-09.md) — Đặc tả SRS, bộ Skills, khởi tạo khung Spring Boot, xuất tài liệu kế hoạch & báo cáo.
 - [2026-12-10.md](./2026-12-10.md) — Thiết kế đầy đủ schema CSDL (Flyway V3), dữ liệu mẫu (V4) và test migration.
 - [2026-12-11.md](./2026-12-11.md) — Kiểm tra nhật ký dự án và thiết lập thư mục `research/` theo dõi công việc hằng ngày.
-- [2026-12-14.md](./2026-12-14.md) — Hoàn thành các Task T07, T08 (Backend Auth & RBAC — 40/40 test PASS) và T33, T34, T35 (Frontend Layout/Auth SCR-02, Trang chủ & Chi tiết BS SCR-01/SCR-04, Trợ lý AI Gợi ý chuyên khoa SCR-03 — 21/21 test PASS).
+- [2026-12-14.md](./2026-12-14.md) — Hoàn thành các Task T07, T08 (Backend Auth & RBAC — 40/40 test PASS) và T33, T34, T35, T36 (Frontend Layout/Auth SCR-02, Trang chủ & Chi tiết BS SCR-01/SCR-04, AI Gợi ý chuyên khoa SCR-03, Wizard Đặt lịch 3 bước, Lịch khám của tôi SCR-05, Hồ sơ SK & Chuông thông báo SCR-06 — 25/25 test PASS).
