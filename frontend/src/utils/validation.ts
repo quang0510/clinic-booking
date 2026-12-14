@@ -1,0 +1,87 @@
+import type { LoginRequest, RegisterRequest } from '../types/auth';
+
+export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const VN_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
+export const STRONG_PASSWORD_REGEX =
+  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,64}$/;
+
+export interface PasswordRuleStatus {
+  minLength: boolean;
+  hasUppercase: boolean;
+  hasLowercase: boolean;
+  hasDigit: boolean;
+  hasSpecialChar: boolean;
+}
+
+export function evaluatePasswordRules(password: string): PasswordRuleStatus {
+  return {
+    minLength: password.length >= 8 && password.length <= 64,
+    hasUppercase: /[A-Z]/.test(password),
+    hasLowercase: /[a-z]/.test(password),
+    hasDigit: /\d/.test(password),
+    hasSpecialChar: /[^A-Za-z0-9]/.test(password),
+  };
+}
+
+export function validateLoginForm(values: LoginRequest): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const email = values.email.trim();
+
+  if (!email) {
+    errors.email = 'Email không được để trống.';
+  } else if (!EMAIL_REGEX.test(email)) {
+    errors.email = 'Email không đúng định dạng.';
+  }
+
+  if (!values.password) {
+    errors.password = 'Mật khẩu không được để trống.';
+  }
+
+  return errors;
+}
+
+export function validateRegisterForm(values: RegisterRequest): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const fullName = values.fullName.trim();
+  const email = values.email.trim();
+  const phone = values.phone.trim();
+
+  if (!fullName) {
+    errors.fullName = 'Họ tên không được để trống.';
+  } else if (fullName.length < 2 || fullName.length > 100) {
+    errors.fullName = 'Họ tên phải có độ dài từ 2 đến 100 ký tự.';
+  }
+
+  if (!email) {
+    errors.email = 'Email không được để trống.';
+  } else if (!EMAIL_REGEX.test(email)) {
+    errors.email = 'Email không đúng định dạng.';
+  } else if (email.length > 150) {
+    errors.email = 'Email không được vượt quá 150 ký tự.';
+  }
+
+  if (!phone) {
+    errors.phone = 'Số điện thoại không được để trống.';
+  } else if (!VN_PHONE_REGEX.test(phone)) {
+    errors.phone = 'Số điện thoại phải đúng định dạng Việt Nam (bắt đầu bằng 0 hoặc +84).';
+  }
+
+  if (!values.password) {
+    errors.password = 'Mật khẩu không được để trống.';
+  } else if (!STRONG_PASSWORD_REGEX.test(values.password)) {
+    errors.password =
+      'Mật khẩu dài 8–64 ký tự, gồm ít nhất 1 chữ hoa, 1 chữ thường, 1 chữ số và 1 ký tự đặc biệt.';
+  }
+
+  if (!values.confirmPassword) {
+    errors.confirmPassword = 'Xác nhận mật khẩu không được để trống.';
+  } else if (values.confirmPassword !== values.password) {
+    errors.confirmPassword = 'Mật khẩu xác nhận không khớp.';
+  }
+
+  if (!values.acceptTerms) {
+    errors.acceptTerms = 'Bạn phải đồng ý với chính sách bảo mật dữ liệu y tế.';
+  }
+
+  return errors;
+}

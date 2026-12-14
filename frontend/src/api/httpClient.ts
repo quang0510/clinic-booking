@@ -1,0 +1,110 @@
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import type { AuthResponse, StoredSession } from '../types/auth';
+import { clearSession, loadSession, saveSessionFromAuthResponse } from '../utils/storage';
+
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8080/api/v1';
+
+interface RetryableRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+}
+
+interface AuthInterceptorHandlers {
+  onSessionRefreshed?: (session: StoredSession) => void;
+  onSessionExpired?: () => void;
+}
+
+let handlers: AuthInterceptorHandlers = {};
+let activeRefreshPromise: Promise<StoredSession> | null = null;
+
+export function registerAuthInterceptorHandlers(nextHandlers: AuthInterceptorHandlers): void {
+  handlers = nextHandlers;
+}
+
+export const httpClient = axios.create({
+  baseURL: API_BASE_URL,
+  withCredentials: true,
+  timeout: 15000,
+  headers: {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  },
+});
+
+const refreshClient = axios.create({
+  baseURL: API_BASE_URL,
+  withCredentials: true,
+  timeout: 15000,
+  headers: {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  },
+});
+
+function isAuthBypassUrl(url?: string): boolean {
+  if (!url) return false;
+  return (
+    url.includes('/auth/login') ||
+    url.includes('/auth/register') ||
+    url.includes('/auth/refresh') ||
+    url.includes('/auth/logout')
+  );
+}
+
+async function performTokenRefresh(): Promise<StoredSession> {
+  const current = loadSession();
+  const payload = current?.refreshToken ? { refreshToken: current.refreshToken } : {};
+  const { data } = await refreshClient.post<AuthResponse>('/auth/refresh', payload);
+  const nextSession = saveSessionFromAuthResponse(data);
+  handlers.onSessionRefreshed?.(nextSession);
+  return nextSession;
+}
+
+httpClient.interceptors.request.use((config) => {
+  const session = loadSession();
+  if (session?.accessToken && !config.headers.Authorization) {
+    config.headers.Authorization = `Bearer ${session.accessToken}`;
+  }
+  return config;
+});
+
+httpClient.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const originalRequest = error.config as RetryableRequestConfig | undefined;
+    const status = error.response?.status;
+
+    if (
+      status !== 401 ||
+      !originalRequest ||
+      originalRequest._retry ||
+      isAuthBypassUrl(originalRequest.url)
+    ) {
+      return Promise.reject(error);
+    }
+
+    const currentSession = loadSession();
+    if (!currentSession) {
+      handlers.onSessionExpired?.();
+      return Promise.reject(error);
+    }
+
+    originalRequest._retry = true;
+
+    try {
+      if (!activeRefreshPromise) {
+        activeRefreshPromise = performTokenRefresh().finally(() => {
+          activeRefreshPromise = null;
+        });
+      }
+
+      const refreshed = await activeRefreshPromise;
+      originalRequest.headers.Authorization = `Bearer ${refreshed.accessToken}`;
+      return httpClient(originalRequest);
+    } catch (refreshError) {
+      clearSession();
+      handlers.onSessionExpired?.();
+      return Promise.reject(refreshError);
+    }
+  },
+);

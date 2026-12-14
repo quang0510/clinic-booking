@@ -1,0 +1,157 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { AxiosError, AxiosHeaders } from 'axios';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { authApi } from '../api/authApi';
+import { AuthProvider } from '../context/AuthContext';
+import { AppRouter } from '../routes/AppRouter';
+
+vi.mock('../api/authApi', () => ({
+  authApi: {
+    login: vi.fn(),
+    register: vi.fn(),
+    refreshToken: vi.fn(),
+    logout: vi.fn(),
+  },
+}));
+
+function renderAppAt(initialRoute: string) {
+  return render(
+    <MemoryRouter initialEntries={[initialRoute]}>
+      <AuthProvider>
+        <AppRouter />
+      </AuthProvider>
+    </MemoryRouter>,
+  );
+}
+
+describe('SCR-02 Authentication Flows (Login, Register & Logout)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  it('hiển thị lỗi validation inline khi submit form đăng nhập rỗng', async () => {
+    const user = userEvent.setup();
+    renderAppAt('/auth/login');
+
+    await user.click(screen.getByRole('button', { name: /đăng nhập/i }));
+
+    expect(screen.getByText('Email không được để trống.')).toBeInTheDocument();
+    expect(screen.getByText('Mật khẩu không được để trống.')).toBeInTheDocument();
+    expect(authApi.login).not.toHaveBeenCalled();
+  });
+
+  it('hiển thị thông báo lỗi từ Backend khi sai mật khẩu (401)', async () => {
+    const user = userEvent.setup();
+    const axiosError = new AxiosError(
+      'Unauthorized',
+      'ERR_BAD_REQUEST',
+      undefined,
+      undefined,
+      {
+        status: 401,
+        statusText: 'Unauthorized',
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+        data: {
+          timestamp: '2026-12-14T10:00:00+07:00',
+          status: 401,
+          errorCode: 'INVALID_CREDENTIALS',
+          message: 'Email hoặc mật khẩu không chính xác.',
+          path: '/api/v1/auth/login',
+          fieldErrors: [],
+        },
+      },
+    );
+    vi.mocked(authApi.login).mockRejectedValueOnce(axiosError);
+
+    renderAppAt('/auth/login');
+
+    await user.type(screen.getByLabelText(/email/i), 'patient@clinic.vn');
+    await user.type(screen.getByLabelText(/^mật khẩu/i), 'WrongPass1!');
+    await user.click(screen.getByRole('button', { name: /đăng nhập/i }));
+
+    expect(
+      await screen.findByText('Email hoặc mật khẩu không chính xác.'),
+    ).toBeInTheDocument();
+  });
+
+  it('đăng nhập thành công lưu phiên và đăng xuất xóa phiên về trang đăng nhập', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.login).mockResolvedValueOnce({
+      accessToken: 'jwt-access-token',
+      refreshToken: 'jwt-refresh-token',
+      tokenType: 'Bearer',
+      expiresIn: 1800,
+      user: {
+        id: 10,
+        fullName: 'Nguyễn Văn An',
+        email: 'an@clinic.vn',
+        role: 'PATIENT',
+      },
+    });
+    vi.mocked(authApi.logout).mockResolvedValueOnce(undefined);
+
+    renderAppAt('/auth/login');
+
+    await user.type(screen.getByLabelText(/email/i), 'an@clinic.vn');
+    await user.type(screen.getByLabelText(/^mật khẩu/i), 'StrongPass1!');
+    await user.click(screen.getByRole('button', { name: /đăng nhập/i }));
+
+    expect(await screen.findByText(/Lịch khám của tôi & Hồ sơ sức khỏe/i)).toBeInTheDocument();
+    expect(window.localStorage.getItem('cabs_auth_session')).toContain('jwt-access-token');
+
+    await user.click(screen.getByRole('button', { name: /đăng xuất/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /đăng nhập hệ thống/i })).toBeInTheDocument();
+    });
+    expect(window.localStorage.getItem('cabs_auth_session')).toBeNull();
+    expect(authApi.logout).toHaveBeenCalledWith('jwt-refresh-token');
+  });
+
+  it('kiểm tra validation đăng ký bệnh nhân và chuyển sang đăng nhập khi thành công', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.register).mockResolvedValueOnce({
+      userId: 12,
+      patientId: 5,
+      patientCode: 'PAT-20261214-0005',
+      fullName: 'Trần Thị Bình',
+      email: 'binh@clinic.vn',
+      role: 'PATIENT',
+      message: 'Đăng ký tài khoản bệnh nhân thành công.',
+    });
+
+    renderAppAt('/auth/register');
+
+    await user.type(screen.getByLabelText(/họ và tên/i), 'Trần Thị Bình');
+    await user.type(screen.getByLabelText(/email/i), 'binh@clinic.vn');
+    await user.type(screen.getByLabelText(/số điện thoại/i), '12345');
+    await user.type(screen.getByLabelText(/^mật khẩu/i), 'weak');
+    await user.type(screen.getByLabelText(/^xác nhận mật khẩu/i), 'other');
+    await user.click(screen.getByRole('button', { name: /đăng ký tài khoản bệnh nhân/i }));
+
+    expect(
+      screen.getByText(/Số điện thoại phải đúng định dạng Việt Nam/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Mật khẩu xác nhận không khớp/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Bạn phải đồng ý với chính sách bảo mật dữ liệu y tế/i),
+    ).toBeInTheDocument();
+    expect(authApi.register).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByLabelText(/số điện thoại/i));
+    await user.type(screen.getByLabelText(/số điện thoại/i), '0912345678');
+    await user.clear(screen.getByLabelText(/^mật khẩu/i));
+    await user.type(screen.getByLabelText(/^mật khẩu/i), 'StrongPass1!');
+    await user.clear(screen.getByLabelText(/^xác nhận mật khẩu/i));
+    await user.type(screen.getByLabelText(/^xác nhận mật khẩu/i), 'StrongPass1!');
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: /đăng ký tài khoản bệnh nhân/i }));
+
+    expect(await screen.findByText(/PAT-20261214-0005/)).toBeInTheDocument();
+    expect(screen.getByDisplayValue('binh@clinic.vn')).toBeInTheDocument();
+  });
+});

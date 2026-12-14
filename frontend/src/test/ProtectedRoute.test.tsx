@@ -1,0 +1,67 @@
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { AuthProvider } from '../context/AuthContext';
+import { AppRouter } from '../routes/AppRouter';
+import type { Role } from '../types/auth';
+import { saveSessionFromAuthResponse } from '../utils/storage';
+
+function seedSession(role: Role) {
+  saveSessionFromAuthResponse({
+    accessToken: `token-${role}`,
+    refreshToken: `refresh-${role}`,
+    tokenType: 'Bearer',
+    expiresIn: 1800,
+    user: {
+      id: 1,
+      fullName: `Người dùng ${role}`,
+      email: `${role.toLowerCase()}@clinic.vn`,
+      role,
+    },
+  });
+}
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthProvider>
+        <AppRouter />
+      </AuthProvider>
+    </MemoryRouter>,
+  );
+}
+
+describe('ProtectedRoute RBAC (4 vai trò)', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('chuyển hướng về /auth/login khi chưa đăng nhập', () => {
+    renderAt('/patient/appointments');
+    expect(screen.getByRole('heading', { name: /đăng nhập hệ thống/i })).toBeInTheDocument();
+  });
+
+  it('chặn PATIENT truy cập màn hình DOCTOR và chuyển sang 403', () => {
+    seedSession('PATIENT');
+    renderAt('/doctor/schedule');
+    expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
+  });
+
+  it('chặn PATIENT truy cập màn hình ADMIN và chuyển sang 403', () => {
+    seedSession('PATIENT');
+    renderAt('/admin/dashboard');
+    expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
+  });
+
+  it('cho phép DOCTOR truy cập màn hình SCR-08', () => {
+    seedSession('DOCTOR');
+    renderAt('/doctor/schedule');
+    expect(screen.getByRole('heading', { name: /Lịch khám của Bác sĩ/i })).toBeInTheDocument();
+  });
+
+  it('cho phép ADMIN truy cập màn hình SCR-11', () => {
+    seedSession('ADMIN');
+    renderAt('/admin/dashboard');
+    expect(screen.getByRole('heading', { name: /Dashboard thống kê & Audit AI/i })).toBeInTheDocument();
+  });
+});
