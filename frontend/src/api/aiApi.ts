@@ -1,7 +1,10 @@
 import axios from 'axios';
 import { FALLBACK_SPECIALTIES } from '../data/fallbackClinicData';
+import { buildFallbackRecordSummary } from '../data/fallbackDoctorData';
 import {
   MANDATORY_AI_DISCLAIMER,
+  MANDATORY_RECORD_SUMMARY_DISCLAIMER,
+  type MedicalRecordSummaryResponse,
   type SpecialtySuggestionRequest,
   type SpecialtySuggestionResponse,
   type SuggestedSpecialtyItem,
@@ -96,11 +99,18 @@ const SPECIALTY_KEYWORD_RULES: Array<{
   },
 ];
 
+export function redactPiiText(rawText: string): string {
+  return rawText
+    .replace(/(\+84|0)[35789][0-9]{8}/g, '[REDACTED_PHONE]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[REDACTED_EMAIL]')
+    .replace(/\b\d{9,12}\b/g, '[REDACTED_ID]');
+}
+
 function shouldUseAiFallback(error: unknown): boolean {
   if (!axios.isAxiosError(error)) return false;
   if (!error.response) return true; // Backend chưa chạy hoặc đứt kết nối mạng
   const status = error.response.status;
-  // Chỉ fallback xem trước khi endpoint /ai/suggest-specialty chưa được cài đặt ở Backend
+  // Chỉ fallback xem trước khi endpoint AI tương ứng chưa được cài đặt ở Backend
   return status === 404 || status === 405 || status === 501;
 }
 
@@ -206,6 +216,35 @@ function sanitizeResponse(raw: SpecialtySuggestionResponse): SpecialtySuggestion
   };
 }
 
+export function sanitizeRecordSummaryResponse(
+  raw: MedicalRecordSummaryResponse,
+): MedicalRecordSummaryResponse {
+  const safeDisclaimer =
+    raw.disclaimer && raw.disclaimer.trim().length >= 20
+      ? raw.disclaimer.trim()
+      : MANDATORY_RECORD_SUMMARY_DISCLAIMER;
+
+  return {
+    ...raw,
+    patientOverview: redactPiiText(raw.patientOverview || ''),
+    allergies: Array.isArray(raw.allergies)
+      ? raw.allergies.map((item) => redactPiiText(String(item)))
+      : [],
+    chronicConditions: Array.isArray(raw.chronicConditions)
+      ? raw.chronicConditions.map((item) => redactPiiText(String(item)))
+      : [],
+    recentMedications: Array.isArray(raw.recentMedications) ? raw.recentMedications : [],
+    recentDiagnoses: Array.isArray(raw.recentDiagnoses)
+      ? raw.recentDiagnoses.slice(0, 5)
+      : [],
+    clinicalNotes: Array.isArray(raw.clinicalNotes)
+      ? raw.clinicalNotes.slice(0, 5).map((note) => redactPiiText(String(note)))
+      : [],
+    sourceRecordCount: Number(raw.sourceRecordCount) || 0,
+    disclaimer: safeDisclaimer,
+  };
+}
+
 export const aiApi = {
   async suggestSpecialty(
     payload: SpecialtySuggestionRequest,
@@ -227,6 +266,28 @@ export const aiApi = {
       if (shouldUseAiFallback(error)) {
         return {
           data: buildLocalFallbackSuggestion(cleanPayload),
+          isFallback: true,
+        };
+      }
+      throw error;
+    }
+  },
+
+  async summarizeMedicalRecord(
+    appointmentId: number,
+    forceRefresh = false,
+  ): Promise<DataResult<MedicalRecordSummaryResponse>> {
+    try {
+      const { data } = await httpClient.post<MedicalRecordSummaryResponse>(
+        `/ai/appointments/${appointmentId}/record-summary`,
+        { forceRefresh },
+        { timeout: 20000 },
+      );
+      return { data: sanitizeRecordSummaryResponse(data), isFallback: false };
+    } catch (error) {
+      if (shouldUseAiFallback(error)) {
+        return {
+          data: buildFallbackRecordSummary(appointmentId, forceRefresh),
           isFallback: true,
         };
       }

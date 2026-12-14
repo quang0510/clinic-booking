@@ -1,5 +1,9 @@
 import type { SpecialtySuggestionRequest } from '../types/ai';
 import type { LoginRequest, RegisterRequest } from '../types/auth';
+import type {
+  CreateDoctorLeaveRequest,
+  SaveMedicalRecordRequest,
+} from '../types/doctor';
 import type { ChangePasswordPayload, UpdatePatientProfileRequest } from '../types/patient';
 import type {
   CreateWalkInPatientRequest,
@@ -325,4 +329,165 @@ export function validateUpdateAdminPatientForm(
   }
 
   return errors;
+}
+
+export function validateMedicalRecordForm(
+  values: SaveMedicalRecordRequest,
+  visitDateISO = getClinicDateISO(0),
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const chiefComplaint = values.chiefComplaint.trim();
+  const diagnosis = values.diagnosis.trim();
+  const icd10Code = values.icd10Code?.trim() ?? '';
+  const labResults = values.labResults?.trim() ?? '';
+  const doctorNotes = values.doctorNotes?.trim() ?? '';
+  const followUpDate = values.followUpDate?.trim() ?? '';
+
+  if (!chiefComplaint || chiefComplaint.length < 5 || chiefComplaint.length > 2000) {
+    errors.chiefComplaint = 'Triệu chứng lâm sàng phải có từ 5 đến 2000 ký tự.';
+  }
+
+  if (!diagnosis || diagnosis.length < 3 || diagnosis.length > 1000) {
+    errors.diagnosis = 'Chẩn đoán phải có từ 3 đến 1000 ký tự.';
+  }
+
+  if (icd10Code.length > 20) {
+    errors.icd10Code = 'Mã ICD-10 không được vượt quá 20 ký tự.';
+  }
+
+  if (labResults.length > 3000) {
+    errors.labResults = 'Kết quả cận lâm sàng không được vượt quá 3000 ký tự.';
+  }
+
+  if (doctorNotes.length > 2000) {
+    errors.doctorNotes = 'Lời dặn / ghi chú bác sĩ không được vượt quá 2000 ký tự.';
+  }
+
+  if (followUpDate && followUpDate <= visitDateISO) {
+    errors.followUpDate = 'Ngày hẹn tái khám phải lớn hơn ngày khám.';
+  }
+
+  values.prescriptions.forEach((item, index) => {
+    const medName = item.medicineName.trim();
+    const dosage = item.dosage.trim();
+    const frequency = item.frequency.trim();
+    const duration = Number(item.durationDays);
+    const instructions = item.instructions?.trim() ?? '';
+
+    if (medName.length < 2 || medName.length > 150) {
+      errors[`prescription_${index}_medicineName`] =
+        'Tên thuốc phải có từ 2 đến 150 ký tự.';
+    }
+
+    if (dosage.length < 1 || dosage.length > 100) {
+      errors[`prescription_${index}_dosage`] =
+        'Liều lượng phải có từ 1 đến 100 ký tự.';
+    }
+
+    if (frequency.length < 1 || frequency.length > 100) {
+      errors[`prescription_${index}_frequency`] =
+        'Tần suất dùng phải có từ 1 đến 100 ký tự.';
+    }
+
+    if (!Number.isInteger(duration) || duration < 1 || duration > 180) {
+      errors[`prescription_${index}_durationDays`] =
+        'Số ngày dùng thuốc phải từ 1 đến 180 ngày.';
+    }
+
+    if (instructions.length > 300) {
+      errors[`prescription_${index}_instructions`] =
+        'Hướng dẫn sử dụng không được vượt quá 300 ký tự.';
+    }
+  });
+
+  return errors;
+}
+
+export function validateAddendumForm(addendumNotes: string): string | null {
+  const trimmed = addendumNotes.trim();
+  if (!trimmed) {
+    return 'Vui lòng nhập nội dung ghi chú bổ sung.';
+  }
+  if (trimmed.length < 5) {
+    return 'Ghi chú bổ sung cần tối thiểu 5 ký tự.';
+  }
+  if (trimmed.length > 2000) {
+    return 'Ghi chú bổ sung không được vượt quá 2000 ký tự.';
+  }
+  return null;
+}
+
+export function validateDoctorLeaveForm(
+  values: CreateDoctorLeaveRequest,
+  nowDateTimeISO = `${getClinicDateISO(0)}T00:00`,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const start = values.startDateTime.trim();
+  const end = values.endDateTime.trim();
+  const reason = values.reason.trim();
+
+  if (!start) {
+    errors.startDateTime = 'Vui lòng chọn thời gian bắt đầu nghỉ.';
+  }
+
+  if (!end) {
+    errors.endDateTime = 'Vui lòng chọn thời gian kết thúc nghỉ.';
+  } else if (start && end <= start) {
+    errors.endDateTime = 'Thời gian kết thúc phải lớn hơn thời gian bắt đầu.';
+  } else if (end <= nowDateTimeISO) {
+    errors.endDateTime = 'Thời gian nghỉ không được nằm hoàn toàn trong quá khứ.';
+  }
+
+  if (!reason || reason.length < 5 || reason.length > 500) {
+    errors.reason = 'Lý do xin nghỉ phải có từ 5 đến 500 ký tự.';
+  }
+
+  return errors;
+}
+
+const GENERIC_ALLERGY_STOPWORDS = new Set([
+  'không',
+  'chưa',
+  'ghi',
+  'nhận',
+  'tiền',
+  'thuốc',
+  'nhóm',
+  'kháng',
+  'sinh',
+  'phát',
+  'ngứa',
+  'mẩn',
+  'nổi',
+  'theo',
+  'mùa',
+]);
+
+export function detectMedicationAllergyWarning(
+  medicineName: string,
+  allergiesText?: string | null,
+): string | null {
+  const med = medicineName.trim().toLowerCase();
+  const allergyRaw = allergiesText?.trim().toLowerCase() ?? '';
+  if (med.length < 3 || !allergyRaw || allergyRaw.includes('không ghi nhận')) {
+    return null;
+  }
+
+  if (
+    allergyRaw.includes('penicillin') &&
+    ['penicillin', 'amoxicillin', 'ampicillin', 'augmentin'].some((beta) => med.includes(beta))
+  ) {
+    return `Cảnh báo: Tên thuốc có thể trùng với tiền sử dị ứng nhóm Penicillin (${allergiesText}).`;
+  }
+
+  const tokens = allergyRaw
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((token) => token.length >= 4 && !GENERIC_ALLERGY_STOPWORDS.has(token));
+
+  const matched = tokens.find((token) => med.includes(token));
+  if (matched) {
+    return `Cảnh báo: Tên thuốc có thể trùng với tiền sử dị ứng (${matched}) của bệnh nhân.`;
+  }
+
+  return null;
 }

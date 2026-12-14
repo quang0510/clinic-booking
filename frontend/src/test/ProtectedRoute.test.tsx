@@ -65,10 +65,24 @@ describe('ProtectedRoute RBAC (4 vai trò)', () => {
     expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
   });
 
+  it('chặn RECEPTIONIST truy cập màn hình Hồ sơ bệnh án SCR-09 của DOCTOR (BR-18)', () => {
+    seedSession('RECEPTIONIST');
+    renderAt('/doctor/emr/4001');
+    expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
+  });
+
   it('cho phép DOCTOR truy cập màn hình SCR-08', () => {
     seedSession('DOCTOR');
     renderAt('/doctor/schedule');
     expect(screen.getByRole('heading', { name: /Lịch khám của Bác sĩ/i })).toBeInTheDocument();
+  });
+
+  it('cho phép DOCTOR truy cập màn hình SCR-09', () => {
+    seedSession('DOCTOR');
+    renderAt('/doctor/emr');
+    expect(
+      screen.getByRole('heading', { name: /Hồ sơ Bệnh án điện tử & Tóm tắt AI/i }),
+    ).toBeInTheDocument();
   });
 
   it('cho phép ADMIN truy cập màn hình SCR-11', () => {

@@ -1,12 +1,15 @@
 import { AxiosError, AxiosHeaders } from 'axios';
 import { describe, expect, it } from 'vitest';
-import { buildLocalFallbackSuggestion } from '../api/aiApi';
+import { buildLocalFallbackSuggestion, redactPiiText } from '../api/aiApi';
 import { formatDateTimeVN, formatDateVN, formatTimeVN } from '../utils/dateTime';
 import { normalizeApiError } from '../utils/errorHandler';
 import {
+  validateAddendumForm,
   validateCancelReason,
   validateChangePasswordForm,
   validateCheckInNote,
+  validateDoctorLeaveForm,
+  validateMedicalRecordForm,
   validatePatientProfileForm,
   validateRejectReason,
   validateSymptomSuggestionForm,
@@ -168,5 +171,89 @@ describe('dateTime & errorHandler utilities', () => {
         '2026-12-14',
       ),
     ).toEqual({});
+  });
+
+  it('kiểm tra validation Hồ sơ bệnh án EMR & Đơn thuốc (FR-EMR-01), Ghi chú bổ sung sau 24h (BR-17), Lịch nghỉ bác sĩ (FR-SCH-02) và che PII (BR-21)', () => {
+    const invalidEmr = validateMedicalRecordForm(
+      {
+        chiefComplaint: 'Đau',
+        diagnosis: 'A',
+        icd10Code: 'I10-VERY-LONG-ICD-CODE-OVER-20',
+        followUpDate: '2026-12-15',
+        prescriptions: [
+          {
+            medicineName: 'A',
+            dosage: '',
+            frequency: '',
+            durationDays: 200,
+            instructions: '',
+          },
+        ],
+      },
+      '2026-12-15',
+    );
+    expect(invalidEmr.chiefComplaint).toContain('5 đến 2000 ký tự');
+    expect(invalidEmr.diagnosis).toContain('3 đến 1000 ký tự');
+    expect(invalidEmr.icd10Code).toContain('20 ký tự');
+    expect(invalidEmr.followUpDate).toContain('lớn hơn ngày khám');
+    expect(invalidEmr['prescription_0_medicineName']).toContain('2 đến 150 ký tự');
+    expect(invalidEmr['prescription_0_dosage']).toContain('Liều lượng');
+    expect(invalidEmr['prescription_0_frequency']).toContain('Tần suất');
+    expect(invalidEmr['prescription_0_durationDays']).toContain('1 đến 180');
+
+    expect(
+      validateMedicalRecordForm(
+        {
+          chiefComplaint: 'Đau họng, ho khan 3 ngày nay',
+          diagnosis: 'Viêm họng cấp',
+          icd10Code: 'J02.9',
+          followUpDate: '2026-12-22',
+          prescriptions: [
+            {
+              medicineName: 'Paracetamol 500mg',
+              dosage: '1 viên',
+              frequency: '3 lần/ngày',
+              durationDays: 5,
+              instructions: 'Uống sau ăn',
+            },
+          ],
+        },
+        '2026-12-15',
+      ),
+    ).toEqual({});
+
+    expect(validateAddendumForm('Ngắn')).toContain('tối thiểu 5 ký tự');
+    expect(validateAddendumForm('Bổ sung kết quả xét nghiệm mỡ máu LDL-C 3.1 mmol/L')).toBeNull();
+
+    const invalidLeave = validateDoctorLeaveForm(
+      {
+        leaveType: 'PLANNED',
+        startDateTime: '2026-12-16T14:00',
+        endDateTime: '2026-12-16T10:00',
+        reason: 'Nghỉ',
+      },
+      '2026-12-15T08:00',
+    );
+    expect(invalidLeave.endDateTime).toContain('lớn hơn thời gian bắt đầu');
+    expect(invalidLeave.reason).toContain('5 đến 500 ký tự');
+
+    expect(
+      validateDoctorLeaveForm(
+        {
+          leaveType: 'PLANNED',
+          startDateTime: '2026-12-18T08:00',
+          endDateTime: '2026-12-18T17:00',
+          reason: 'Tham dự hội nghị Nội khoa toàn quốc',
+        },
+        '2026-12-15T08:00',
+      ),
+    ).toEqual({});
+
+    const redacted = redactPiiText(
+      'Bệnh nhân SĐT 0913000001, email patient1@clinic.local, CCCD 001088012345 khai đau đầu.',
+    );
+    expect(redacted).not.toContain('0913000001');
+    expect(redacted).not.toContain('patient1@clinic.local');
+    expect(redacted).not.toContain('001088012345');
   });
 });

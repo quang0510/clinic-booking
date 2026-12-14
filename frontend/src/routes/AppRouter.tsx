@@ -5,6 +5,8 @@ import { ForbiddenPage } from '../pages/common/ForbiddenPage';
 import { NotFoundPage } from '../pages/common/NotFoundPage';
 import { NotificationsPage } from '../pages/common/NotificationsPage';
 import { ProfilePage } from '../pages/common/ProfilePage';
+import { DoctorEmrPage } from '../pages/doctor/DoctorEmrPage';
+import { DoctorSchedulePage } from '../pages/doctor/DoctorSchedulePage';
 import { AiTriagePage } from '../pages/patient/AiTriagePage';
 import { BookingWizardPage } from '../pages/patient/BookingWizardPage';
 import { MyAppointmentsPage } from '../pages/patient/MyAppointmentsPage';
@@ -47,39 +49,9 @@ export function AppRouter() {
 
         {/* Doctor screens: SCR-08, SCR-09 */}
         <Route element={<ProtectedRoute allowedRoles={['DOCTOR']} />}>
-          <Route
-            path="/doctor/schedule"
-            element={
-              <ScreenPlaceholder
-                screenCode="SCR-08"
-                title="Lịch khám của Bác sĩ"
-                description="Danh sách bệnh nhân theo ca khám trong ngày và truy cập nhanh hồ sơ bệnh án."
-                plannedTask="Task T38"
-              />
-            }
-          />
-          <Route
-            path="/doctor/emr"
-            element={
-              <ScreenPlaceholder
-                screenCode="SCR-09"
-                title="Hồ sơ Bệnh án điện tử & Tóm tắt AI"
-                description="Xem tóm tắt tiền sử/dị ứng bằng AI, ghi chẩn đoán, kê đơn thuốc và in đơn."
-                plannedTask="Task T38"
-              />
-            }
-          />
-          <Route
-            path="/doctor/emr/:appointmentId"
-            element={
-              <ScreenPlaceholder
-                screenCode="SCR-09"
-                title="Chi tiết Bệnh án & Tóm tắt AI"
-                description="Ghi nhận khám lâm sàng, đơn thuốc và lịch tái khám cho lịch hẹn được chọn."
-                plannedTask="Task T38"
-              />
-            }
-          />
+          <Route path="/doctor/schedule" element={<DoctorSchedulePage />} />
+          <Route path="/doctor/emr" element={<DoctorEmrPage />} />
+          <Route path="/doctor/emr/:appointmentId" element={<DoctorEmrPage />} />
         </Route>
 
         {/* Admin screens: SCR-10, SCR-11 */}

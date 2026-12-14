@@ -3358,3 +3358,668 @@ textarea {
     justify-content: center;
   }
 }
+
+
+/* ===== Task T38: SCR-08 Lịch khám Bác sĩ & SCR-09 EMR, Đơn thuốc & Tóm tắt AI ===== */
+.dr-kpi-allergy {
+  border-left-color: var(--color-danger);
+}
+
+.dr-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.4fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.dr-search-input-wrap {
+  position: relative;
+}
+
+.dr-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.dr-search-input {
+  padding-left: 36px;
+}
+
+.dr-row-checkedin-priority td:first-child {
+  border-left: 4px solid var(--status-checked-in-text);
+}
+
+.dr-allergy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dr-emr-ready-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--status-completed-text);
+}
+
+.dr-section-heading {
+  margin: 0;
+  font-size: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dr-leaves-history-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dr-leave-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dr-leave-item {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13.5px;
+}
+
+.dr-leave-reason {
+  margin: 4px 0 0;
+  color: var(--color-text-secondary);
+}
+
+.dr-leave-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+/* SCR-09 Quick Picker */
+.dr-emr-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dr-emr-picker-item {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.dr-emr-picker-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* SCR-09 Bố cục 2 cột (40% Trái - 60% Phải) */
+.dr-emr-two-columns {
+  display: grid;
+  grid-template-columns: minmax(340px, 0.42fr) minmax(0, 0.58fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.dr-emr-left-col,
+.dr-emr-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.dr-patient-overview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dr-patient-fullname {
+  margin: 8px 0 4px;
+  font-size: 20px;
+  color: var(--color-text);
+}
+
+.dr-declared-allergy-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: #fef2f2;
+  border: 1.5px solid #ef4444;
+  color: #991b1b;
+  font-size: 13.5px;
+}
+
+.dr-declared-allergy-banner p {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+
+.dr-no-allergy-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.dr-patient-baseline-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.dr-meta-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.dr-meta-val {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  color: var(--color-text);
+}
+
+.dr-ai-history-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dr-ai-summary-panel,
+.dr-ai-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dr-ai-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dr-ai-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dr-ai-loading-box {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 13.5px;
+}
+
+.dr-ai-fallback-box {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: #fffbeb;
+  border: 1.5px solid #f59e0b;
+  color: #92400e;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.dr-ai-fallback-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.dr-ai-fallback-head p,
+.dr-ai-fallback-hint {
+  margin: 3px 0 0;
+}
+
+.dr-ai-allergy-red-card {
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  background: #fef2f2;
+  border: 2px solid #dc2626;
+  color: #991b1b;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dr-ai-block-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+}
+
+.dr-ai-tag-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dr-allergy-chip-red {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.dr-ai-info-block {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  font-size: 13.5px;
+}
+
+.dr-ai-info-block h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.dr-ai-info-block p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.dr-ai-notes-highlight {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary-border);
+}
+
+.dr-ai-bullet-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dr-ai-med-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dr-ai-med-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--color-border);
+}
+
+.dr-ai-med-list li:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.dr-ai-med-list li span {
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+/* Lịch sử bệnh án gốc */
+.dr-raw-history-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dr-fallback-history-heading {
+  margin: 4px 0 0;
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-primary);
+}
+
+.dr-history-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dr-history-item {
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-primary);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+}
+
+.dr-history-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dr-history-diag {
+  margin: 0;
+  color: var(--color-primary);
+}
+
+.dr-history-line {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.dr-history-rx ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.dr-history-addendum {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: #fffbeb;
+  color: #92400e;
+}
+
+/* Cột phải: Biểu mẫu EMR & Bảng động Đơn thuốc */
+.dr-emr-form-card,
+.dr-emr-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dr-emr-form-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dr-locked-24h-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: #fffbeb;
+  border: 1.5px solid #d97706;
+  color: #92400e;
+  font-size: 13.5px;
+}
+
+.dr-locked-24h-banner p {
+  margin: 4px 0 0;
+}
+
+.dr-vitals-fieldset {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+.dr-vitals-fieldset legend {
+  padding: 0 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dr-vitals-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dr-diagnosis-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px;
+  gap: 14px;
+}
+
+.dr-prescription-builder {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-border-strong);
+  background: var(--color-surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dr-prescription-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.dr-prescription-head h3 {
+  margin: 0;
+  font-size: 15.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dr-rx-empty-hint {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--color-text-muted);
+}
+
+.dr-rx-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dr-rx-row-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dr-rx-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dr-rx-allergy-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: #fef2f2;
+  border: 1.5px solid #dc2626;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dr-rx-fields-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 110px;
+  gap: 10px;
+}
+
+.dr-rx-instructions-col {
+  grid-column: 1 / -1;
+}
+
+.dr-emr-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.dr-addendum-section {
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1.5px dashed var(--color-border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dr-addendum-section h3 {
+  margin: 0;
+  font-size: 15.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.dr-existing-addendum {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  font-size: 13px;
+}
+
+.dr-existing-addendum pre {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  font-family: inherit;
+}
+
+.dr-print-footer-grid {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+  font-size: 13.5px;
+}
+
+.dr-print-footer-grid p {
+  margin: 0 0 6px;
+}
+
+.dr-print-signature {
+  min-width: 190px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dr-signature-name {
+  margin-top: 32px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+@media (max-width: 1100px) {
+  .dr-emr-two-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .dr-vitals-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dr-rx-fields-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .dr-filter-grid,
+  .dr-diagnosis-grid,
+  .dr-vitals-grid,
+  .dr-rx-fields-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dr-emr-actions .btn {
+    width: 100%;
+  }
+}
