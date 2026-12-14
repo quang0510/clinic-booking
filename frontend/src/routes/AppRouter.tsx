@@ -3,6 +3,7 @@ import { AppLayout } from '../components/AppLayout';
 import { ScreenPlaceholder } from '../components/ScreenPlaceholder';
 import { ForbiddenPage } from '../pages/common/ForbiddenPage';
 import { NotFoundPage } from '../pages/common/NotFoundPage';
+import { DoctorDetailPage } from '../pages/public/DoctorDetailPage';
 import { ForgotPasswordPage } from '../pages/public/ForgotPasswordPage';
 import { HomePage } from '../pages/public/HomePage';
 import { LoginPage } from '../pages/public/LoginPage';
@@ -13,8 +14,9 @@ export function AppRouter() {
   return (
     <Routes>
       <Route element={<AppLayout />}>
-        {/* Public screens: SCR-01, SCR-02 */}
+        {/* Public screens: SCR-01, SCR-02, SCR-04 (Chi tiết bác sĩ & slot trống) */}
         <Route path="/" element={<HomePage />} />
+        <Route path="/doctors/:doctorId" element={<DoctorDetailPage />} />
         <Route path="/auth/login" element={<LoginPage />} />
         <Route path="/auth/register" element={<RegisterPage />} />
         <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />

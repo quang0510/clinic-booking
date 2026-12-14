@@ -32,3 +32,56 @@ export function formatDateTimeVN(input: string | Date): string {
   if (!date) return '--/--/---- --:--';
   return `${formatDateVN(date)} ${formatTimeVN(date)}`;
 }
+
+/**
+ * Chuẩn hóa chuỗi giờ từ Backend ("08:00:00" hoặc "08:00") sang "08:00".
+ */
+export function formatSlotTime(rawTime: string): string {
+  if (!rawTime) return '--:--';
+  return rawTime.slice(0, 5);
+}
+
+/**
+ * Lấy chuỗi ngày YYYY-MM-DD theo múi giờ Asia/Ho_Chi_Minh với độ lệch offsetDays.
+ */
+export function getClinicDateISO(offsetDays = 0, baseDate = new Date()): string {
+  const target = new Date(baseDate.getTime() + offsetDays * 24 * 60 * 60 * 1000);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: CLINIC_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(target);
+
+  const year = parts.find((p) => p.type === 'year')?.value ?? '2026';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
+export function formatShortWeekdayVN(isoDate: string): string {
+  const date = new Date(`${isoDate}T00:00:00+07:00`);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: CLINIC_TIME_ZONE,
+    weekday: 'short',
+  }).format(date);
+}
+
+export function formatDayMonthVN(isoDate: string): string {
+  const date = new Date(`${isoDate}T00:00:00+07:00`);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: CLINIC_TIME_ZONE,
+    day: '2-digit',
+    month: '2-digit',
+  }).format(date);
+}
+
+export function formatCurrencyVND(amount: number): string {
+  return new Intl.NumberFormat('vi-VN', {
+    style: 'currency',
+    currency: 'VND',
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
