@@ -1,11 +1,15 @@
 package com.clinic.booking.controller;
 
 import com.clinic.booking.dto.auth.AuthResponse;
+import com.clinic.booking.dto.auth.ChangePasswordRequest;
+import com.clinic.booking.dto.auth.ForgotPasswordRequest;
 import com.clinic.booking.dto.auth.LoginRequest;
 import com.clinic.booking.dto.auth.LogoutRequest;
+import com.clinic.booking.dto.auth.MessageResponse;
 import com.clinic.booking.dto.auth.RefreshTokenRequest;
 import com.clinic.booking.dto.auth.RegisterRequest;
 import com.clinic.booking.dto.auth.RegisterResponse;
+import com.clinic.booking.dto.auth.ResetPasswordRequest;
 import com.clinic.booking.security.ClinicUserDetails;
 import com.clinic.booking.security.JwtService;
 import com.clinic.booking.service.AuthService;
@@ -103,6 +107,44 @@ public class AuthController {
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, clearedCookie.toString())
                 .build();
+    }
+
+    @PostMapping("/change-password")
+    @Operation(summary = "Đổi mật khẩu cho tài khoản đang đăng nhập (FR-AUTH-05 A1)")
+    public ResponseEntity<MessageResponse> changePassword(
+            @Valid @RequestBody ChangePasswordRequest request,
+            @AuthenticationPrincipal ClinicUserDetails userDetails,
+            HttpServletRequest httpRequest
+    ) {
+        MessageResponse response = authService.changePassword(
+                userDetails.getId(),
+                request,
+                extractClientIp(httpRequest)
+        );
+        ResponseCookie clearedCookie = buildRefreshCookie("", 0);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, clearedCookie.toString())
+                .body(response);
+    }
+
+    @PostMapping("/forgot-password")
+    @Operation(summary = "Yêu cầu gửi email khôi phục mật khẩu (FR-AUTH-05)")
+    public ResponseEntity<MessageResponse> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        MessageResponse response = authService.forgotPassword(request, extractClientIp(httpRequest));
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/reset-password")
+    @Operation(summary = "Đặt lại mật khẩu bằng token khôi phục 15 phút (FR-AUTH-05)")
+    public ResponseEntity<MessageResponse> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        MessageResponse response = authService.resetPassword(request, extractClientIp(httpRequest));
+        return ResponseEntity.ok(response);
     }
 
     private String resolveRefreshToken(String bodyToken, String cookieToken) {

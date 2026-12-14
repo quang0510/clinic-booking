@@ -3,15 +3,21 @@ package com.clinic.booking.service;
 import com.clinic.booking.config.TimeConfig;
 import com.clinic.booking.dto.auth.AuthResponse;
 import com.clinic.booking.dto.auth.AuthUserSummary;
+import com.clinic.booking.dto.auth.ChangePasswordRequest;
+import com.clinic.booking.dto.auth.ForgotPasswordRequest;
 import com.clinic.booking.dto.auth.LoginRequest;
+import com.clinic.booking.dto.auth.MessageResponse;
 import com.clinic.booking.dto.auth.RegisterRequest;
 import com.clinic.booking.dto.auth.RegisterResponse;
+import com.clinic.booking.dto.auth.ResetPasswordRequest;
+import com.clinic.booking.entity.PasswordResetToken;
 import com.clinic.booking.entity.Patient;
 import com.clinic.booking.entity.RefreshToken;
 import com.clinic.booking.entity.Role;
 import com.clinic.booking.entity.User;
 import com.clinic.booking.entity.UserStatus;
 import com.clinic.booking.exception.BusinessException;
+import com.clinic.booking.repository.PasswordResetTokenRepository;
 import com.clinic.booking.repository.PatientRepository;
 import com.clinic.booking.repository.RefreshTokenRepository;
 import com.clinic.booking.repository.UserRepository;
@@ -28,12 +34,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
 
@@ -44,11 +52,15 @@ public class AuthService {
     public static final int MAX_FAILED_LOGIN_ATTEMPTS = 5;
     public static final int LOCKOUT_DURATION_MINUTES = 15;
     public static final int FAILED_ATTEMPT_WINDOW_MINUTES = 15;
+    public static final int PASSWORD_RESET_EXPIRATION_MINUTES = 15;
+    private static final int RESET_TOKEN_BYTES = 32;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final DateTimeFormatter PATIENT_CODE_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd");
 
     private final UserRepository userRepository;
     private final PatientRepository patientRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final SystemAuditService systemAuditService;
@@ -224,12 +236,24 @@ public class AuthService {
         RefreshToken storedToken = refreshTokenRepository.findByTokenHash(tokenHash)
                 .orElseThrow(this::invalidRefreshTokenException);
 
+        User user = storedToken.getUser();
+        if (!user.isActive()) {
+            if (!storedToken.isRevoked()) {
+                storedToken.revoke(now);
+                refreshTokenRepository.save(storedToken);
+            }
+            throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCOUNT_INACTIVE",
+                    "Tài khoản đã bị khóa, vui lòng liên hệ phòng khám."
+            );
+        }
+
         if (storedToken.isRevoked() || storedToken.isExpired(now)) {
             throw invalidRefreshTokenException();
         }
 
-        User user = storedToken.getUser();
-        if (!user.isActive() || user.isLocked(now)) {
+        if (user.isLocked(now)) {
             storedToken.revoke(now);
             refreshTokenRepository.save(storedToken);
             throw invalidRefreshTokenException();
@@ -288,6 +312,154 @@ public class AuthService {
                 clientIp,
                 "Đăng xuất và thu hồi phiên đăng nhập"
         );
+    }
+
+    @Transactional
+    public MessageResponse changePassword(Long authenticatedUserId, ChangePasswordRequest request, String clientIp) {
+        if (!request.newPassword().equals(request.confirmPassword())) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "PASSWORD_MISMATCH",
+                    "Mật khẩu xác nhận không khớp."
+            );
+        }
+
+        User user = userRepository.findById(authenticatedUserId)
+                .orElseThrow(() -> new BusinessException(
+                        HttpStatus.UNAUTHORIZED,
+                        "UNAUTHORIZED",
+                        "Tài khoản không tồn tại hoặc phiên đăng nhập không hợp lệ."
+                ));
+
+        if (!user.isActive()) {
+            throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCOUNT_INACTIVE",
+                    "Tài khoản đã bị khóa, vui lòng liên hệ phòng khám."
+            );
+        }
+
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_CURRENT_PASSWORD",
+                    "Mật khẩu hiện tại không chính xác."
+            );
+        }
+
+        if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "SAME_AS_CURRENT_PASSWORD",
+                    "Mật khẩu mới phải khác mật khẩu hiện tại."
+            );
+        }
+
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        userRepository.save(user);
+
+        refreshTokenRepository.revokeAllActiveByUserId(user.getId(), now);
+        passwordResetTokenRepository.invalidateAllUnusedByUserId(user.getId(), now);
+
+        systemAuditService.record(
+                user,
+                "CHANGE_PASSWORD",
+                "USER",
+                String.valueOf(user.getId()),
+                clientIp,
+                "Đổi mật khẩu thành công và thu hồi toàn bộ phiên đăng nhập cũ"
+        );
+
+        return new MessageResponse("Đổi mật khẩu thành công. Vui lòng đăng nhập lại trên các thiết bị khác.");
+    }
+
+    @Transactional
+    public MessageResponse forgotPassword(ForgotPasswordRequest request, String clientIp) {
+        String normalizedEmail = normalizeEmail(request.email());
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+
+        userRepository.findByEmailIgnoreCase(normalizedEmail)
+                .filter(User::isActive)
+                .ifPresent(user -> {
+                    passwordResetTokenRepository.invalidateAllUnusedByUserId(user.getId(), now);
+
+                    String rawToken = generateSecureResetToken();
+                    PasswordResetToken resetToken = PasswordResetToken.builder()
+                            .user(user)
+                            .tokenHash(sha256Hex(rawToken))
+                            .expiresAt(now.plusMinutes(PASSWORD_RESET_EXPIRATION_MINUTES))
+                            .used(false)
+                            .createdAt(now)
+                            .build();
+                    passwordResetTokenRepository.save(resetToken);
+
+                    authEmailService.sendPasswordResetEmail(user.getEmail(), user.getFullName(), rawToken);
+
+                    systemAuditService.record(
+                            user,
+                            "FORGOT_PASSWORD_REQUESTED",
+                            "USER",
+                            String.valueOf(user.getId()),
+                            clientIp,
+                            "Tạo token khôi phục mật khẩu (hiệu lực 15 phút)"
+                    );
+                });
+
+        // Luôn trả thông báo chung để không lộ email có tồn tại hay không (FR-AUTH-05)
+        return new MessageResponse("Nếu email tồn tại trong hệ thống, liên kết khôi phục đã được gửi.");
+    }
+
+    @Transactional
+    public MessageResponse resetPassword(ResetPasswordRequest request, String clientIp) {
+        if (!request.newPassword().equals(request.confirmPassword())) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "PASSWORD_MISMATCH",
+                    "Mật khẩu xác nhận không khớp."
+            );
+        }
+
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        String tokenHash = sha256Hex(request.token().trim());
+
+        PasswordResetToken resetToken = passwordResetTokenRepository.findByTokenHash(tokenHash)
+                .orElseThrow(this::invalidOrExpiredResetTokenException);
+
+        if (resetToken.isUsed() || resetToken.isExpired(now)) {
+            throw invalidOrExpiredResetTokenException();
+        }
+
+        User user = resetToken.getUser();
+        if (!user.isActive()) {
+            throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCOUNT_INACTIVE",
+                    "Tài khoản đã bị khóa, vui lòng liên hệ phòng khám."
+            );
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setFailedLoginAttempts(0);
+        user.setFirstFailedLoginAt(null);
+        user.setLockedUntil(null);
+        userRepository.save(user);
+
+        resetToken.markUsed(now);
+        passwordResetTokenRepository.save(resetToken);
+        passwordResetTokenRepository.invalidateAllUnusedByUserId(user.getId(), now);
+        refreshTokenRepository.revokeAllActiveByUserId(user.getId(), now);
+
+        systemAuditService.record(
+                user,
+                "RESET_PASSWORD_SUCCESS",
+                "USER",
+                String.valueOf(user.getId()),
+                clientIp,
+                "Đặt lại mật khẩu bằng token khôi phục thành công và thu hồi phiên cũ"
+        );
+
+        return new MessageResponse("Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới.");
     }
 
     private void handleFailedLogin(User user, LocalDateTime now, String clientIp) {
@@ -400,6 +572,20 @@ public class AuthService {
                 "INVALID_REFRESH_TOKEN",
                 "Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại."
         );
+    }
+
+    private BusinessException invalidOrExpiredResetTokenException() {
+        return new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_OR_EXPIRED_RESET_TOKEN",
+                "Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng gửi lại yêu cầu mới."
+        );
+    }
+
+    private String generateSecureResetToken() {
+        byte[] bytes = new byte[RESET_TOKEN_BYTES];
+        SECURE_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     static String sha256Hex(String value) {

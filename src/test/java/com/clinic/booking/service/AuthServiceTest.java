@@ -2,15 +2,21 @@ package com.clinic.booking.service;
 
 import com.clinic.booking.config.TimeConfig;
 import com.clinic.booking.dto.auth.AuthResponse;
+import com.clinic.booking.dto.auth.ChangePasswordRequest;
+import com.clinic.booking.dto.auth.ForgotPasswordRequest;
 import com.clinic.booking.dto.auth.LoginRequest;
+import com.clinic.booking.dto.auth.MessageResponse;
 import com.clinic.booking.dto.auth.RegisterRequest;
 import com.clinic.booking.dto.auth.RegisterResponse;
+import com.clinic.booking.dto.auth.ResetPasswordRequest;
+import com.clinic.booking.entity.PasswordResetToken;
 import com.clinic.booking.entity.Patient;
 import com.clinic.booking.entity.RefreshToken;
 import com.clinic.booking.entity.Role;
 import com.clinic.booking.entity.User;
 import com.clinic.booking.entity.UserStatus;
 import com.clinic.booking.exception.BusinessException;
+import com.clinic.booking.repository.PasswordResetTokenRepository;
 import com.clinic.booking.repository.PatientRepository;
 import com.clinic.booking.repository.RefreshTokenRepository;
 import com.clinic.booking.repository.UserRepository;
@@ -55,6 +61,9 @@ class AuthServiceTest {
     private RefreshTokenRepository refreshTokenRepository;
 
     @Mock
+    private PasswordResetTokenRepository passwordResetTokenRepository;
+
+    @Mock
     private SystemAuditService systemAuditService;
 
     @Mock
@@ -79,6 +88,7 @@ class AuthServiceTest {
                 userRepository,
                 patientRepository,
                 refreshTokenRepository,
+                passwordResetTokenRepository,
                 passwordEncoder,
                 jwtService,
                 systemAuditService,
@@ -326,6 +336,102 @@ class AuthServiceTest {
                     assertThat(be.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
                     assertThat(be.getErrorCode()).isEqualTo("INVALID_REFRESH_TOKEN");
                 });
+    }
+
+    @Test
+    void tc08_changePassword_verifiesCurrentPasswordAndRevokesSessions() {
+        User user = User.builder()
+                .id(14L)
+                .email("changepw@clinic.local")
+                .passwordHash(passwordEncoder.encode("OldPass@123"))
+                .fullName("Bệnh nhân E")
+                .phone("0912345682")
+                .role(Role.PATIENT)
+                .status(UserStatus.ACTIVE)
+                .build();
+
+        when(userRepository.findById(14L)).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // Sai mật khẩu hiện tại -> 400
+        assertThatThrownBy(() -> authService.changePassword(
+                14L,
+                new ChangePasswordRequest("Wrong@123", "NewPass@123", "NewPass@123"),
+                "127.0.0.1"
+        ))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(be.getErrorCode()).isEqualTo("INVALID_CURRENT_PASSWORD");
+                });
+
+        // Đổi mật khẩu thành công
+        MessageResponse response = authService.changePassword(
+                14L,
+                new ChangePasswordRequest("OldPass@123", "NewPass@123", "NewPass@123"),
+                "127.0.0.1"
+        );
+        assertThat(response.message()).isNotBlank();
+        assertThat(passwordEncoder.matches("NewPass@123", user.getPasswordHash())).isTrue();
+        verify(refreshTokenRepository).revokeAllActiveByUserId(eq(14L), any(LocalDateTime.class));
+        verify(passwordResetTokenRepository).invalidateAllUnusedByUserId(eq(14L), any(LocalDateTime.class));
+    }
+
+    @Test
+    void tc09_forgotAndResetPassword_enforces15MinuteExpiryAndSingleUse() {
+        User user = User.builder()
+                .id(15L)
+                .email("reset@clinic.local")
+                .passwordHash(passwordEncoder.encode("OldPass@123"))
+                .fullName("Bệnh nhân F")
+                .phone("0912345683")
+                .role(Role.PATIENT)
+                .status(UserStatus.ACTIVE)
+                .build();
+
+        when(userRepository.findByEmailIgnoreCase("reset@clinic.local")).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(passwordResetTokenRepository.save(any(PasswordResetToken.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        MessageResponse forgotResp = authService.forgotPassword(new ForgotPasswordRequest("reset@clinic.local"), "127.0.0.1");
+        assertThat(forgotResp.message()).contains("Nếu email tồn tại");
+
+        ArgumentCaptor<String> rawTokenCaptor = ArgumentCaptor.forClass(String.class);
+        verify(authEmailService).sendPasswordResetEmail(eq("reset@clinic.local"), eq("Bệnh nhân F"), rawTokenCaptor.capture());
+        String rawToken = rawTokenCaptor.getValue();
+
+        ArgumentCaptor<PasswordResetToken> tokenCaptor = ArgumentCaptor.forClass(PasswordResetToken.class);
+        verify(passwordResetTokenRepository).save(tokenCaptor.capture());
+        PasswordResetToken savedToken = tokenCaptor.getValue();
+        when(passwordResetTokenRepository.findByTokenHash(savedToken.getTokenHash())).thenReturn(Optional.of(savedToken));
+
+        // Quá 15 phút -> 400 Bad Request, mật khẩu cũ không đổi (FR-AUTH-05 AC-2)
+        mutableClock.advance(Duration.ofMinutes(16));
+        assertThatThrownBy(() -> authService.resetPassword(
+                new ResetPasswordRequest(rawToken, "NewPass@456", "NewPass@456"),
+                "127.0.0.1"
+        ))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(be.getErrorCode()).isEqualTo("INVALID_OR_EXPIRED_RESET_TOKEN");
+                });
+        assertThat(passwordEncoder.matches("OldPass@123", user.getPasswordHash())).isTrue();
+
+        // Quay lại trong cửa sổ 15 phút -> đặt lại mật khẩu thành công và không dùng lại được lần 2 (AC-1)
+        mutableClock.advance(Duration.ofMinutes(-10));
+        authService.resetPassword(new ResetPasswordRequest(rawToken, "NewPass@456", "NewPass@456"), "127.0.0.1");
+        assertThat(passwordEncoder.matches("NewPass@456", user.getPasswordHash())).isTrue();
+        assertThat(savedToken.isUsed()).isTrue();
+
+        assertThatThrownBy(() -> authService.resetPassword(
+                new ResetPasswordRequest(rawToken, "Another@789", "Another@789"),
+                "127.0.0.1"
+        ))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
 
     private static final class MutableClock extends Clock {
