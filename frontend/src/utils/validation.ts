@@ -1,6 +1,10 @@
 import type { SpecialtySuggestionRequest } from '../types/ai';
 import type { LoginRequest, RegisterRequest } from '../types/auth';
 import type { ChangePasswordPayload, UpdatePatientProfileRequest } from '../types/patient';
+import type {
+  CreateWalkInPatientRequest,
+  UpdateAdminPatientRequest,
+} from '../types/receptionist';
 import { getClinicDateISO } from './dateTime';
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -205,6 +209,119 @@ export function validateChangePasswordForm(
     errors.confirmPassword = 'Xác nhận mật khẩu mới không được để trống.';
   } else if (values.confirmPassword !== values.newPassword) {
     errors.confirmPassword = 'Mật khẩu xác nhận không khớp.';
+  }
+
+  return errors;
+}
+
+export function validateRejectReason(reason: string): string | null {
+  const trimmed = reason.trim();
+  if (!trimmed) {
+    return 'Vui lòng nhập lý do từ chối lịch khám.';
+  }
+  if (trimmed.length < 5) {
+    return 'Lý do từ chối cần tối thiểu 5 ký tự.';
+  }
+  if (trimmed.length > 500) {
+    return 'Lý do từ chối không được vượt quá 500 ký tự.';
+  }
+  return null;
+}
+
+export function validateCheckInNote(note: string): string | null {
+  const trimmed = note.trim();
+  if (trimmed.length > 255) {
+    return 'Ghi chú Check-in không được vượt quá 255 ký tự.';
+  }
+  return null;
+}
+
+export function validateWalkInPatientForm(
+  values: CreateWalkInPatientRequest,
+  todayISO = getClinicDateISO(0),
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const fullName = values.fullName.trim();
+  const phone = values.phone.trim();
+  const dob = values.dateOfBirth.trim();
+  const email = values.email?.trim() ?? '';
+  const address = values.address?.trim() ?? '';
+
+  if (!fullName) {
+    errors.fullName = 'Họ tên bệnh nhân không được để trống.';
+  } else if (fullName.length < 2 || fullName.length > 100) {
+    errors.fullName = 'Họ tên bệnh nhân phải có độ dài từ 2 đến 100 ký tự.';
+  }
+
+  if (!phone) {
+    errors.phone = 'Số điện thoại không được để trống.';
+  } else if (!VN_PHONE_REGEX.test(phone)) {
+    errors.phone = 'Số điện thoại phải đúng định dạng Việt Nam (bắt đầu bằng 0 hoặc +84).';
+  }
+
+  if (!dob) {
+    errors.dateOfBirth = 'Ngày sinh không được để trống.';
+  } else {
+    const yearNum = Number(dob.slice(0, 4));
+    if (dob >= todayISO) {
+      errors.dateOfBirth = 'Ngày sinh phải nhỏ hơn ngày hiện tại.';
+    } else if (!Number.isFinite(yearNum) || yearNum < 1900) {
+      errors.dateOfBirth = 'Năm sinh không hợp lệ (phải từ năm 1900 trở đi).';
+    }
+  }
+
+  if (!values.gender) {
+    errors.gender = 'Vui lòng chọn giới tính.';
+  }
+
+  if (email) {
+    if (!EMAIL_REGEX.test(email)) {
+      errors.email = 'Email không đúng định dạng.';
+    } else if (email.length > 150) {
+      errors.email = 'Email không được vượt quá 150 ký tự.';
+    }
+  }
+
+  if (address.length > 255) {
+    errors.address = 'Địa chỉ không được vượt quá 255 ký tự.';
+  }
+
+  return errors;
+}
+
+export function validateUpdateAdminPatientForm(
+  values: UpdateAdminPatientRequest,
+  todayISO = getClinicDateISO(0),
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const fullName = values.fullName.trim();
+  const phone = values.phone.trim();
+  const dob = values.dateOfBirth?.trim() ?? '';
+  const address = values.address?.trim() ?? '';
+
+  if (!fullName) {
+    errors.fullName = 'Họ tên bệnh nhân không được để trống.';
+  } else if (fullName.length < 2 || fullName.length > 100) {
+    errors.fullName = 'Họ tên bệnh nhân phải có độ dài từ 2 đến 100 ký tự.';
+  }
+
+  if (!phone) {
+    errors.phone = 'Số điện thoại không được để trống.';
+  } else if (!VN_PHONE_REGEX.test(phone)) {
+    errors.phone = 'Số điện thoại phải đúng định dạng Việt Nam (bắt đầu bằng 0 hoặc +84).';
+  }
+
+  if (dob) {
+    const yearNum = Number(dob.slice(0, 4));
+    if (dob >= todayISO) {
+      errors.dateOfBirth = 'Ngày sinh phải nhỏ hơn ngày hiện tại.';
+    } else if (!Number.isFinite(yearNum) || yearNum < 1900) {
+      errors.dateOfBirth = 'Năm sinh không hợp lệ (phải từ năm 1900 trở đi).';
+    }
+  }
+
+  if (address.length > 255) {
+    errors.address = 'Địa chỉ không được vượt quá 255 ký tự.';
   }
 
   return errors;

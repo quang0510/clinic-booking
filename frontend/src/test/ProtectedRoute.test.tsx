@@ -53,6 +53,18 @@ describe('ProtectedRoute RBAC (4 vai trò)', () => {
     expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
   });
 
+  it('chặn PATIENT truy cập màn hình Quầy Lễ tân SCR-07 và chuyển sang 403', () => {
+    seedSession('PATIENT');
+    renderAt('/receptionist/desk');
+    expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
+  });
+
+  it('chặn RECEPTIONIST truy cập màn hình quản trị riêng của ADMIN (FR-AUTH-04 AC-1)', () => {
+    seedSession('RECEPTIONIST');
+    renderAt('/admin/dashboard');
+    expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
+  });
+
   it('cho phép DOCTOR truy cập màn hình SCR-08', () => {
     seedSession('DOCTOR');
     renderAt('/doctor/schedule');

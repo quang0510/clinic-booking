@@ -6,8 +6,11 @@ import { normalizeApiError } from '../utils/errorHandler';
 import {
   validateCancelReason,
   validateChangePasswordForm,
+  validateCheckInNote,
   validatePatientProfileForm,
+  validateRejectReason,
   validateSymptomSuggestionForm,
+  validateWalkInPatientForm,
 } from '../utils/validation';
 
 describe('dateTime & errorHandler utilities', () => {
@@ -115,5 +118,55 @@ describe('dateTime & errorHandler utilities', () => {
         confirmPassword: 'OldPassword1!',
       }).newPassword,
     ).toContain('khác mật khẩu hiện tại');
+  });
+
+  it('kiểm tra validation nghiệp vụ Quầy Lễ tân: lý do từ chối lịch (FR-APT-01), ghi chú check-in (FR-APT-02) và tạo khách Walk-in (FR-PAT-02)', () => {
+    expect(validateRejectReason('   ')).toContain('Vui lòng nhập lý do từ chối');
+    expect(validateRejectReason('Sai')).toContain('tối thiểu 5 ký tự');
+    expect(validateRejectReason('Chuyên khoa chưa phù hợp, đề nghị đặt Nội tổng quát')).toBeNull();
+
+    expect(validateCheckInNote('a'.repeat(256))).toContain('255 ký tự');
+    expect(validateCheckInNote('Bác sĩ Bình đã đồng ý tiếp nhận trễ 20 phút')).toBeNull();
+
+    const invalidWalkIn = validateWalkInPatientForm(
+      {
+        fullName: 'A',
+        phone: '12345',
+        dateOfBirth: '',
+        gender: 'MALE',
+        email: 'email-sai-dinh-dang',
+        address: '',
+      },
+      '2026-12-14',
+    );
+    expect(invalidWalkIn.fullName).toContain('2 đến 100 ký tự');
+    expect(invalidWalkIn.phone).toContain('định dạng Việt Nam');
+    expect(invalidWalkIn.dateOfBirth).toContain('không được để trống');
+    expect(invalidWalkIn.email).toContain('không đúng định dạng');
+
+    const futureDobWalkIn = validateWalkInPatientForm(
+      {
+        fullName: 'Phạm Quốc Bảo',
+        phone: '0913000003',
+        dateOfBirth: '2028-05-01',
+        gender: 'MALE',
+      },
+      '2026-12-14',
+    );
+    expect(futureDobWalkIn.dateOfBirth).toContain('nhỏ hơn ngày hiện tại');
+
+    expect(
+      validateWalkInPatientForm(
+        {
+          fullName: 'Phạm Quốc Bảo',
+          phone: '0913000003',
+          dateOfBirth: '1979-03-08',
+          gender: 'MALE',
+          email: '',
+          address: '88 Giải Phóng, Hà Nội',
+        },
+        '2026-12-14',
+      ),
+    ).toEqual({});
   });
 });

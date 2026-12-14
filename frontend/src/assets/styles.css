@@ -2853,3 +2853,508 @@ textarea {
     border: 1px solid #000000 !important;
   }
 }
+
+/* ===== SCR-07: Quầy Lễ tân — Điều phối lịch khám & Walk-in (Task T37) ===== */
+.rc-hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.rc-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.rc-page-title {
+  margin: 8px 0 4px;
+  font-size: 24px;
+  line-height: 1.25;
+}
+
+.rc-page-subtitle {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  max-width: 720px;
+}
+
+.rc-hero-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.rc-workspace-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  align-self: flex-start;
+}
+
+.rc-workspace-tabs .appointments-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.rc-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.rc-kpi-card {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-left: 4px solid var(--color-primary);
+}
+
+.rc-kpi-pending {
+  border-left-color: var(--status-pending-text);
+}
+
+.rc-kpi-confirmed {
+  border-left-color: var(--status-confirmed-text);
+}
+
+.rc-kpi-checkedin {
+  border-left-color: var(--status-checked-in-text);
+}
+
+.rc-kpi-done {
+  border-left-color: var(--status-completed-text);
+}
+
+.rc-kpi-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.rc-kpi-value {
+  font-size: 24px;
+  line-height: 1.15;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-kpi-hint {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.rc-filter-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rc-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1.2fr) minmax(230px, 1fr) minmax(240px, 1.1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.rc-date-control-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rc-quick-date-pills,
+.rc-status-chips,
+.rc-mode-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.chip-btn:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.chip-btn.is-active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #ffffff;
+}
+
+.rc-table-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.rc-loading-box {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rc-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.rc-dispatch-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.rc-dispatch-table th,
+.rc-dispatch-table td {
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.rc-dispatch-table th {
+  background: var(--color-surface-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.rc-dispatch-table tbody tr:hover {
+  background: rgba(15, 118, 110, 0.03);
+}
+
+.rc-row-checkedin {
+  background: rgba(13, 148, 136, 0.06);
+}
+
+.rc-slot-cell,
+.rc-patient-cell,
+.rc-doctor-cell,
+.rc-status-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rc-slot-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-slot-date {
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+}
+
+.rc-room-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.rc-queue-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--status-checked-in-bg);
+  color: var(--status-checked-in-text);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.rc-code-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rc-walkin-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-info-bg);
+  color: var(--color-info);
+  border: 1px solid var(--color-info-border);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rc-urgent-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  border: 1px solid var(--color-danger-border);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rc-patient-name {
+  font-size: 14.5px;
+  color: var(--color-text);
+}
+
+.rc-patient-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+.rc-symptom-note {
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+  max-width: 300px;
+}
+
+.rc-reason-text {
+  font-size: 12px;
+  color: var(--color-danger);
+  max-width: 210px;
+}
+
+.rc-note-text {
+  font-size: 12px;
+  color: var(--color-primary);
+  max-width: 210px;
+}
+
+.rc-action-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rc-btn-sm {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  min-height: 32px;
+}
+
+.rc-icon-close {
+  padding: 6px 8px;
+  min-height: 32px;
+}
+
+.rc-summary-strip {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  font-size: 13.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rc-patients-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.rc-patients-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.rc-patients-header h2 {
+  margin: 0 0 6px;
+  font-size: 19px;
+}
+
+.rc-privacy-notice {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rc-patient-search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.rc-patient-search-bar .form-input {
+  flex: 1;
+  min-width: 240px;
+}
+
+.rc-walkin-section {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rc-walkin-section h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.rc-walkin-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.rc-selected-patient-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.rc-patient-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 185px;
+  overflow-y: auto;
+}
+
+.rc-patient-pick-item {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13.5px;
+}
+
+.rc-new-patient-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rc-inline-submit {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.rc-conflict-suggest {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.rc-walkin-slot-grid {
+  margin-top: 10px;
+}
+
+.rc-print-queue-banner {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--status-checked-in-bg);
+  color: var(--status-checked-in-text);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rc-print-queue-banner span {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rc-print-queue-banner strong {
+  font-size: 28px;
+  line-height: 1.1;
+}
+
+@media (max-width: 1100px) {
+  .rc-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .rc-filter-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .rc-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rc-hero-actions {
+    width: 100%;
+  }
+
+  .rc-hero-actions .btn {
+    flex: 1;
+  }
+
+  .rc-workspace-tabs {
+    width: 100%;
+  }
+
+  .rc-workspace-tabs .appointments-tab-btn {
+    flex: 1;
+    justify-content: center;
+  }
+}

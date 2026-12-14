@@ -13,6 +13,7 @@ import { ForgotPasswordPage } from '../pages/public/ForgotPasswordPage';
 import { HomePage } from '../pages/public/HomePage';
 import { LoginPage } from '../pages/public/LoginPage';
 import { RegisterPage } from '../pages/public/RegisterPage';
+import { ReceptionistDeskPage } from '../pages/receptionist/ReceptionistDeskPage';
 import { ProtectedRoute } from './ProtectedRoute';
 
 export function AppRouter() {
@@ -41,17 +42,7 @@ export function AppRouter() {
 
         {/* Receptionist screen: SCR-07 */}
         <Route element={<ProtectedRoute allowedRoles={['RECEPTIONIST', 'ADMIN']} />}>
-          <Route
-            path="/receptionist/desk"
-            element={
-              <ScreenPlaceholder
-                screenCode="SCR-07"
-                title="Quầy điều phối Lễ tân"
-                description="Xác nhận/từ chối lịch hẹn, check-in bệnh nhân đến khám, đánh dấu no-show và đặt lịch khách walk-in."
-                plannedTask="Task T37"
-              />
-            }
-          />
+          <Route path="/receptionist/desk" element={<ReceptionistDeskPage />} />
         </Route>
 
         {/* Doctor screens: SCR-08, SCR-09 */}
