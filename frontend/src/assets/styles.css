@@ -5296,6 +5296,67 @@ textarea {
   border-color: #1877f2;
 }
 
+.social-auth-icons {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.social-icon-btn {
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+}
+
+.social-icon-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.social-icon-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.social-icon-btn-google {
+  background: #ffffff;
+  border: 1.5px solid #dadce0;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.social-icon-btn-google:hover:not(:disabled) {
+  border-color: #4285f4;
+  box-shadow: 0 6px 14px rgba(66, 133, 244, 0.22);
+}
+
+.social-icon-btn-facebook {
+  background: #1877f2;
+  border: 1.5px solid #1877f2;
+  box-shadow: 0 2px 6px rgba(24, 119, 242, 0.25);
+}
+
+.social-icon-btn-facebook:hover:not(:disabled) {
+  background: #166fe5;
+  border-color: #166fe5;
+  box-shadow: 0 6px 14px rgba(24, 119, 242, 0.35);
+}
+
+.social-logo-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.social-spinner-light {
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+}
+
 .social-auth-footnote {
   margin: 0;
   text-align: center;
