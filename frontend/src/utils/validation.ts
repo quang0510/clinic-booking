@@ -1,3 +1,10 @@
+import type {
+  CreateAdminDoctorLeavePayload,
+  CreateDoctorSchedulePayload,
+  CreateStaffUserPayload,
+  SaveDoctorProfilePayload,
+  SaveSpecialtyPayload,
+} from '../types/admin';
 import type { SpecialtySuggestionRequest } from '../types/ai';
 import type { LoginRequest, RegisterRequest } from '../types/auth';
 import type {
@@ -15,6 +22,7 @@ export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const VN_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
 export const STRONG_PASSWORD_REGEX =
   /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,64}$/;
+export const SPECIALTY_CODE_REGEX = /^[A-Z0-9_]+$/;
 
 export interface PasswordRuleStatus {
   minLength: boolean;
@@ -490,4 +498,196 @@ export function detectMedicationAllergyWarning(
   }
 
   return null;
+}
+
+const VALID_STAFF_ROLES = new Set(['DOCTOR', 'RECEPTIONIST', 'ADMIN']);
+const VALID_SLOT_DURATIONS = new Set([15, 20, 30, 45, 60]);
+
+export function parseTimeMinutes(timeText: string): number | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)/.exec(timeText.trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+export function validateStaffUserForm(values: CreateStaffUserPayload): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const fullName = values.fullName.trim();
+  const email = values.email.trim();
+  const phone = values.phone.trim();
+  const password = values.password?.trim() ?? '';
+
+  if (!fullName) {
+    errors.fullName = 'Họ tên không được để trống.';
+  } else if (fullName.length < 2 || fullName.length > 100) {
+    errors.fullName = 'Họ tên phải có độ dài từ 2 đến 100 ký tự.';
+  }
+
+  if (!email) {
+    errors.email = 'Email không được để trống.';
+  } else if (!EMAIL_REGEX.test(email)) {
+    errors.email = 'Email không đúng định dạng.';
+  } else if (email.length > 150) {
+    errors.email = 'Email không được vượt quá 150 ký tự.';
+  }
+
+  if (!phone) {
+    errors.phone = 'Số điện thoại không được để trống.';
+  } else if (!VN_PHONE_REGEX.test(phone)) {
+    errors.phone = 'Số điện thoại phải đúng định dạng Việt Nam (bắt đầu bằng 0 hoặc +84).';
+  }
+
+  if (!values.role || !VALID_STAFF_ROLES.has(values.role)) {
+    errors.role = 'Vui lòng chọn vai trò nhân sự hợp lệ (Bác sĩ, Lễ tân hoặc Quản trị viên).';
+  }
+
+  if (password && !STRONG_PASSWORD_REGEX.test(password)) {
+    errors.password =
+      'Mật khẩu dài 8–64 ký tự, gồm ít nhất 1 chữ hoa, 1 chữ thường, 1 chữ số và 1 ký tự đặc biệt.';
+  }
+
+  return errors;
+}
+
+export function validateSpecialtyForm(values: SaveSpecialtyPayload): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const code = values.code.trim();
+  const name = values.name.trim();
+  const description = values.description.trim();
+
+  if (!code) {
+    errors.code = 'Mã chuyên khoa không được để trống.';
+  } else if (code.length < 2 || code.length > 50 || !SPECIALTY_CODE_REGEX.test(code)) {
+    errors.code = 'Mã chuyên khoa dài 2–50 ký tự, chỉ gồm chữ in hoa, số và dấu gạch dưới (A-Z, 0-9, _).';
+  }
+
+  if (!name) {
+    errors.name = 'Tên chuyên khoa không được để trống.';
+  } else if (name.length < 2 || name.length > 100) {
+    errors.name = 'Tên chuyên khoa phải có độ dài từ 2 đến 100 ký tự.';
+  }
+
+  if (!description) {
+    errors.description = 'Mô tả phạm vi khám không được để trống.';
+  } else if (description.length < 10 || description.length > 1000) {
+    errors.description = 'Mô tả phạm vi khám phải có từ 10 đến 1000 ký tự.';
+  }
+
+  return errors;
+}
+
+export function validateDoctorProfileForm(
+  values: SaveDoctorProfilePayload,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const title = values.title.trim();
+  const licenseNumber = values.licenseNumber.trim();
+  const roomNumber = values.roomNumber?.trim() ?? '';
+  const bio = values.bio?.trim() ?? '';
+  const exp = Number(values.yearsOfExperience);
+  const fee = Number(values.consultationFee);
+
+  if (!values.userId || values.userId <= 0) {
+    errors.userId = 'Vui lòng chọn tài khoản Bác sĩ cần gắn hồ sơ.';
+  }
+
+  if (!values.specialtyId || values.specialtyId <= 0) {
+    errors.specialtyId = 'Vui lòng chọn chuyên khoa đang hoạt động.';
+  }
+
+  if (!title || title.length < 2 || title.length > 50) {
+    errors.title = 'Học vị / chức danh phải có từ 2 đến 50 ký tự.';
+  }
+
+  if (!licenseNumber || licenseNumber.length < 5 || licenseNumber.length > 50) {
+    errors.licenseNumber = 'Số chứng chỉ hành nghề phải có từ 5 đến 50 ký tự.';
+  }
+
+  if (!Number.isInteger(exp) || exp < 0 || exp > 60) {
+    errors.yearsOfExperience = 'Số năm kinh nghiệm phải là số nguyên từ 0 đến 60.';
+  }
+
+  if (!Number.isFinite(fee) || fee < 0) {
+    errors.consultationFee = 'Phí khám tham khảo không được âm (≥ 0 VNĐ).';
+  }
+
+  if (roomNumber.length > 20) {
+    errors.roomNumber = 'Phòng khám số không được vượt quá 20 ký tự.';
+  }
+
+  if (bio.length > 2000) {
+    errors.bio = 'Giới thiệu chuyên môn không được vượt quá 2000 ký tự.';
+  }
+
+  return errors;
+}
+
+export function validateDoctorScheduleForm(
+  values: CreateDoctorSchedulePayload,
+  todayISO = getClinicDateISO(0),
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const mode = values.mode ?? 'SINGLE';
+  const workDate = values.workDate.trim();
+  const toDate = values.toDate?.trim() ?? '';
+  const startMin = parseTimeMinutes(values.startTime);
+  const endMin = parseTimeMinutes(values.endTime);
+  const duration = Number(values.slotDurationMinutes);
+  const maxPatients = Number(values.maxPatientsPerSlot);
+
+  if (!values.doctorId || values.doctorId <= 0) {
+    errors.doctorId = 'Vui lòng chọn bác sĩ cần xếp ca làm việc.';
+  }
+
+  if (!workDate) {
+    errors.workDate = 'Vui lòng chọn ngày làm việc.';
+  } else if (workDate < todayISO) {
+    errors.workDate = 'Không được tạo ca làm việc cho ngày trong quá khứ.';
+  }
+
+  if (mode === 'RANGE') {
+    if (!toDate) {
+      errors.toDate = 'Vui lòng chọn ngày kết thúc khoảng lặp.';
+    } else if (workDate && toDate < workDate) {
+      errors.toDate = 'Ngày kết thúc không được nhỏ hơn ngày bắt đầu.';
+    }
+
+    if (!values.daysOfWeek || values.daysOfWeek.length === 0) {
+      errors.daysOfWeek = 'Vui lòng chọn ít nhất 1 thứ trong tuần để sinh ca lặp.';
+    }
+  }
+
+  if (!VALID_SLOT_DURATIONS.has(duration)) {
+    errors.slotDurationMinutes = 'Thời lượng mỗi slot phải thuộc 15, 20, 30, 45 hoặc 60 phút.';
+  }
+
+  if (startMin === null) {
+    errors.startTime = 'Giờ bắt đầu ca không hợp lệ.';
+  }
+
+  if (endMin === null) {
+    errors.endTime = 'Giờ kết thúc ca không hợp lệ.';
+  } else if (startMin !== null) {
+    if (endMin <= startMin) {
+      errors.endTime = 'Giờ kết thúc ca phải lớn hơn giờ bắt đầu.';
+    } else if (VALID_SLOT_DURATIONS.has(duration) && endMin - startMin < duration) {
+      errors.endTime = `Tổng thời lượng ca làm việc phải tối thiểu ${duration} phút.`;
+    }
+  }
+
+  if (!Number.isInteger(maxPatients) || maxPatients < 1 || maxPatients > 3) {
+    errors.maxPatientsPerSlot = 'Số bệnh nhân tối đa mỗi slot phải từ 1 đến 3 (BR-07).';
+  }
+
+  return errors;
+}
+
+export function validateAdminDoctorLeaveForm(
+  values: CreateAdminDoctorLeavePayload,
+  nowDateTimeISO = `${getClinicDateISO(0)}T00:00`,
+): Record<string, string> {
+  const errors = validateDoctorLeaveForm(values, nowDateTimeISO);
+  if (!values.doctorId || values.doctorId <= 0) {
+    errors.doctorId = 'Vui lòng chọn bác sĩ áp dụng lịch nghỉ.';
+  }
+  return errors;
 }

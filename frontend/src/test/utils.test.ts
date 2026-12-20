@@ -9,9 +9,13 @@ import {
   validateChangePasswordForm,
   validateCheckInNote,
   validateDoctorLeaveForm,
+  validateDoctorProfileForm,
+  validateDoctorScheduleForm,
   validateMedicalRecordForm,
   validatePatientProfileForm,
   validateRejectReason,
+  validateSpecialtyForm,
+  validateStaffUserForm,
   validateSymptomSuggestionForm,
   validateWalkInPatientForm,
 } from '../utils/validation';
@@ -255,5 +259,128 @@ describe('dateTime & errorHandler utilities', () => {
     expect(redacted).not.toContain('0913000001');
     expect(redacted).not.toContain('patient1@clinic.local');
     expect(redacted).not.toContain('001088012345');
+  });
+
+  it('kiểm tra validation Quản trị viên T39: Tài khoản nhân sự (FR-AUTH-04), Chuyên khoa (FR-DOC-01), Hồ sơ Bác sĩ (FR-DOC-02) và Ca làm việc (FR-SCH-01)', () => {
+    const invalidStaff = validateStaffUserForm({
+      fullName: 'A',
+      email: 'khong-hop-le',
+      phone: '12345',
+      role: 'RECEPTIONIST',
+      password: 'weak',
+    });
+    expect(invalidStaff.fullName).toContain('2 đến 100 ký tự');
+    expect(invalidStaff.email).toContain('Email không đúng định dạng');
+    expect(invalidStaff.phone).toContain('định dạng Việt Nam');
+    expect(invalidStaff.password).toContain('8–64 ký tự');
+
+    // Cho phép để trống password để hệ thống tự sinh mật khẩu tạm và gửi email (FR-AUTH-04)
+    expect(
+      validateStaffUserForm({
+        fullName: 'Lê Thu Hà',
+        email: 'letan.ha@clinic.local',
+        phone: '0914567890',
+        role: 'RECEPTIONIST',
+        password: '',
+      }),
+    ).toEqual({});
+
+    const invalidSpecialty = validateSpecialtyForm({
+      code: 'tim-mach',
+      name: 'A',
+      description: 'Quá ngắn',
+    });
+    expect(invalidSpecialty.code).toContain('chữ in hoa, số và dấu gạch dưới');
+    expect(invalidSpecialty.name).toContain('2 đến 100 ký tự');
+    expect(invalidSpecialty.description).toContain('10 đến 1000 ký tự');
+
+    expect(
+      validateSpecialtyForm({
+        code: 'NEUROLOGY',
+        name: 'Nội Thần kinh',
+        description: 'Thăm khám đau đầu, rối loạn tiền đình, mất ngủ và bệnh lý thần kinh ngoại biên.',
+      }),
+    ).toEqual({});
+
+    const invalidDoctor = validateDoctorProfileForm({
+      userId: 0,
+      specialtyId: 0,
+      title: 'B',
+      licenseNumber: '123',
+      yearsOfExperience: 75,
+      consultationFee: -50000,
+      roomNumber: 'PHONG-KHAM-SO-QUA-20-KY-TU-123',
+      bio: '',
+    });
+    expect(invalidDoctor.userId).toContain('tài khoản Bác sĩ');
+    expect(invalidDoctor.specialtyId).toContain('chuyên khoa');
+    expect(invalidDoctor.title).toContain('2 đến 50 ký tự');
+    expect(invalidDoctor.licenseNumber).toContain('5 đến 50 ký tự');
+    expect(invalidDoctor.yearsOfExperience).toContain('0 đến 60');
+    expect(invalidDoctor.consultationFee).toContain('không được âm');
+    expect(invalidDoctor.roomNumber).toContain('20 ký tự');
+
+    expect(
+      validateDoctorProfileForm({
+        userId: 12,
+        specialtyId: 2,
+        title: 'ThS.BS',
+        licenseNumber: 'CCHN-HN-12345',
+        yearsOfExperience: 10,
+        consultationFee: 300000,
+        roomNumber: 'P.205',
+        bio: 'Chuyên gia Tim mạch can thiệp và siêu âm tim.',
+      }),
+    ).toEqual({});
+
+    const invalidPastSchedule = validateDoctorScheduleForm(
+      {
+        doctorId: 0,
+        mode: 'SINGLE',
+        workDate: '2026-12-10',
+        startTime: '11:45',
+        endTime: '12:00',
+        slotDurationMinutes: 30,
+        maxPatientsPerSlot: 5,
+      },
+      '2026-12-15',
+    );
+    expect(invalidPastSchedule.doctorId).toContain('bác sĩ');
+    expect(invalidPastSchedule.workDate).toContain('quá khứ');
+    expect(invalidPastSchedule.endTime).toContain('30 phút');
+    expect(invalidPastSchedule.maxPatientsPerSlot).toContain('1 đến 3');
+
+    const invalidRangeSchedule = validateDoctorScheduleForm(
+      {
+        doctorId: 1,
+        mode: 'RANGE',
+        workDate: '2026-12-20',
+        toDate: '2026-12-18',
+        daysOfWeek: [],
+        startTime: '14:00',
+        endTime: '13:00',
+        slotDurationMinutes: 30,
+        maxPatientsPerSlot: 1,
+      },
+      '2026-12-15',
+    );
+    expect(invalidRangeSchedule.toDate).toContain('không được nhỏ hơn ngày bắt đầu');
+    expect(invalidRangeSchedule.daysOfWeek).toContain('ít nhất 1 thứ');
+    expect(invalidRangeSchedule.endTime).toContain('lớn hơn giờ bắt đầu');
+
+    expect(
+      validateDoctorScheduleForm(
+        {
+          doctorId: 1,
+          mode: 'SINGLE',
+          workDate: '2026-12-16',
+          startTime: '08:00',
+          endTime: '12:00',
+          slotDurationMinutes: 30,
+          maxPatientsPerSlot: 1,
+        },
+        '2026-12-15',
+      ),
+    ).toEqual({});
   });
 });

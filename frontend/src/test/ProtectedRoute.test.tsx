@@ -90,4 +90,29 @@ describe('ProtectedRoute RBAC (4 vai trò)', () => {
     renderAt('/admin/dashboard');
     expect(screen.getByRole('heading', { name: /Dashboard thống kê & Audit AI/i })).toBeInTheDocument();
   });
+
+  it('chặn DOCTOR và RECEPTIONIST truy cập màn hình Quản trị SCR-10 (/admin/management)', () => {
+    seedSession('DOCTOR');
+    const view = renderAt('/admin/management');
+    expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
+    view.unmount();
+
+    window.localStorage.clear();
+    seedSession('RECEPTIONIST');
+    renderAt('/admin/management');
+    expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
+  });
+
+  it('cho phép ADMIN truy cập màn hình Quản trị SCR-10 (/admin/management) với đủ 5 phân mục CRUD', async () => {
+    seedSession('ADMIN');
+    renderAt('/admin/management');
+    expect(
+      await screen.findByRole('heading', { name: /Quản trị Danh mục, Nhân sự & Lịch làm việc/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Tài khoản & RBAC/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Chuyên khoa/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Hồ sơ Bác sĩ/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Ca làm việc & Slot/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Duyệt lịch nghỉ/i })).toBeInTheDocument();
+  });
 });

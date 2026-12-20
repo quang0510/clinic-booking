@@ -4023,3 +4023,606 @@ textarea {
     width: 100%;
   }
 }
+
+
+/* =========================================================
+   SCR-10: QUẢN TRỊ VIÊN — DANH MỤC, NHÂN SỰ & CA LÀM VIỆC (T39)
+   ========================================================= */
+.admin-hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.admin-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.admin-page-title {
+  margin: 6px 0 4px;
+  font-size: 23px;
+  line-height: 1.3;
+  color: var(--color-text);
+}
+
+.admin-page-subtitle {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  max-width: 760px;
+}
+
+.admin-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-kpi-card {
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.admin-kpi-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-kpi-icon.is-blue {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.admin-kpi-icon.is-teal {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.admin-kpi-icon.is-green {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.admin-kpi-icon.is-purple {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+.admin-kpi-icon.is-amber {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.admin-kpi-label {
+  display: block;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.admin-kpi-value {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--color-text);
+}
+
+.admin-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.admin-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.admin-tab-btn:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.admin-tab-btn.is-active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #ffffff;
+}
+
+.admin-tab-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.admin-section-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.admin-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.admin-filter-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: 1;
+}
+
+.admin-search-input-wrap {
+  position: relative;
+  min-width: 240px;
+  flex: 1;
+  max-width: 340px;
+}
+
+.admin-search-input-wrap svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.admin-search-input-wrap .form-input {
+  padding-left: 34px;
+}
+
+.admin-filter-select,
+.admin-filter-date {
+  width: auto;
+  min-width: 185px;
+}
+
+.admin-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.admin-data-table th,
+.admin-data-table td {
+  padding: 12px 11px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.admin-data-table th {
+  background: var(--color-surface-muted);
+  font-weight: 700;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.admin-cell-primary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--color-text);
+}
+
+.admin-cell-sub {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+}
+
+.admin-cell-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.admin-desc-col {
+  max-width: 340px;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+.admin-self-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.admin-code-chip {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.admin-role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.admin-role-badge.role-admin {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.admin-role-badge.role-doctor {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.admin-role-badge.role-receptionist {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.admin-role-badge.role-patient {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.admin-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.admin-status-pill.is-active {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.admin-status-pill.is-warning {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.admin-status-pill.is-inactive {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.admin-warn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.admin-muted-note {
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+}
+
+.admin-row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Lưới Ca làm việc & Time Slots (FR-SCH-01) */
+.admin-slot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-legend-item {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.admin-legend-item.is-available {
+  background: var(--slot-available-bg);
+  color: var(--slot-available-text);
+  border-color: #86efac;
+}
+
+.admin-legend-item.is-full {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.admin-legend-item.is-blocked {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.admin-schedules-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.admin-schedule-card {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-schedule-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.admin-schedule-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.admin-schedule-head h3 span {
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.admin-schedule-meta {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.admin-schedule-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-stat-chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.admin-stat-chip.is-green {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.admin-stat-chip.is-gray {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.admin-stat-chip.is-red {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.admin-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.admin-slot-tile {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-slot-tile.status-available {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.admin-slot-tile.status-full {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.admin-slot-tile.status-blocked {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.admin-slot-time {
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.admin-slot-cap {
+  font-size: 11.5px;
+  opacity: 0.9;
+}
+
+.admin-slot-action-btn {
+  margin-top: 2px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+  background: rgba(255, 255, 255, 0.85);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-slot-action-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.admin-leave-type-badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.admin-leave-type-badge.is-emergency {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.admin-leave-type-badge.is-planned {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.admin-two-col-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-three-col-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-weekday-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-weekday-chip {
+  width: 42px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-weekday-chip.is-selected {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #ffffff;
+}
+
+.admin-confirm-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+.admin-leave-impact-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  background: #fffbeb;
+  border: 1.5px solid #f59e0b;
+  color: #92400e;
+  font-size: 13.5px;
+}
+
+.admin-leave-impact-box p {
+  margin: 4px 0 0;
+}
+
+.admin-affected-codes {
+  font-weight: 700;
+}
+
+@media (max-width: 1100px) {
+  .admin-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-kpi-grid,
+  .admin-two-col-grid,
+  .admin-three-col-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-search-input-wrap,
+  .admin-filter-select,
+  .admin-filter-date {
+    max-width: none;
+    width: 100%;
+  }
+
+  .admin-toolbar .btn {
+    width: 100%;
+  }
+}
