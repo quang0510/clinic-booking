@@ -691,3 +691,43 @@ export function validateAdminDoctorLeaveForm(
   }
   return errors;
 }
+
+const ISO_DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Kiểm tra bộ lọc khoảng thời gian báo cáo (FR-RPT-01 E1):
+ * - Bắt buộc nhập fromDate, toDate dạng YYYY-MM-DD
+ * - fromDate <= toDate
+ * - Khoảng thời gian không vượt quá 365 ngày
+ */
+export function validateReportFilter(fromDate: string, toDate: string): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const from = fromDate.trim();
+  const to = toDate.trim();
+
+  if (!from || !ISO_DATE_ONLY_REGEX.test(from)) {
+    errors.fromDate = 'Vui lòng chọn ngày bắt đầu hợp lệ.';
+  }
+
+  if (!to || !ISO_DATE_ONLY_REGEX.test(to)) {
+    errors.toDate = 'Vui lòng chọn ngày kết thúc hợp lệ.';
+  }
+
+  if (!errors.fromDate && !errors.toDate) {
+    const startMs = Date.parse(`${from}T00:00:00Z`);
+    const endMs = Date.parse(`${to}T00:00:00Z`);
+
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+      errors.toDate = 'Khoảng thời gian lọc không hợp lệ.';
+    } else if (startMs > endMs) {
+      errors.toDate = 'Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu (FR-RPT-01).';
+    } else {
+      const diffDays = Math.round((endMs - startMs) / (24 * 60 * 60 * 1000));
+      if (diffDays > 365) {
+        errors.toDate = 'Khoảng thời gian báo cáo tối đa là 365 ngày (FR-RPT-01).';
+      }
+    }
+  }
+
+  return errors;
+}

@@ -22,6 +22,7 @@ import type {
   DoctorScheduleItem,
 } from '../types/admin';
 import type { NotificationListResponse } from '../types/patient';
+import { getClinicDateISO } from '../utils/dateTime';
 import { saveSessionFromAuthResponse } from '../utils/storage';
 
 vi.mock('../api/adminApi', () => ({
@@ -600,8 +601,10 @@ describe('Task T39 — Màn hình Quản trị viên SCR-10 (CRUD Tài khoản, 
     });
 
     const dateInput = within(schDialog).getByLabelText(/Ngày làm việc/i);
+    const futureDay1 = getClinicDateISO(1);
+    const futureDay2 = getClinicDateISO(2);
     await user.clear(dateInput);
-    await user.type(dateInput, '2026-12-16');
+    await user.type(dateInput, futureDay1);
     const startInput = within(schDialog).getByLabelText(/Giờ bắt đầu ca/i);
     await user.clear(startInput);
     await user.type(startInput, '09:00');
@@ -614,9 +617,9 @@ describe('Task T39 — Màn hình Quản trị viên SCR-10 (CRUD Tài khoản, 
       await within(schDialog).findByText(/giao nhau với ca 08:00–10:00/i),
     ).toBeInTheDocument();
 
-    // Đổi sang ngày 2026-12-17 ca 08:00–12:00 -> sinh thành công 8 slot
+    // Đổi sang ngày tương lai tiếp theo ca 08:00–12:00 -> sinh thành công 8 slot
     await user.clear(dateInput);
-    await user.type(dateInput, '2026-12-17');
+    await user.type(dateInput, futureDay2);
     await user.clear(startInput);
     await user.type(startInput, '08:00');
     await user.click(within(schDialog).getByRole('button', { name: /Tạo ca & Sinh slot/i }));
@@ -692,10 +695,11 @@ describe('Task T39 — Màn hình Quản trị viên SCR-10 (CRUD Tài khoản, 
     );
     const startInput = within(createLeaveDialog).getByLabelText(/Thời gian bắt đầu nghỉ/i);
     const endInput = within(createLeaveDialog).getByLabelText(/Thời gian kết thúc nghỉ/i);
+    const emergencyDay = getClinicDateISO(4);
     await user.clear(startInput);
-    await user.type(startInput, '2026-12-19T13:30');
+    await user.type(startInput, `${emergencyDay}T13:30`);
     await user.clear(endInput);
-    await user.type(endInput, '2026-12-19T17:30');
+    await user.type(endInput, `${emergencyDay}T17:30`);
     await user.type(
       within(createLeaveDialog).getByLabelText(/Lý do nghỉ/i),
       'Bác sĩ có lịch hội chẩn cấp cứu ngoại viện đột xuất',
@@ -708,8 +712,8 @@ describe('Task T39 — Màn hình Quản trị viên SCR-10 (CRUD Tài khoản, 
       expect(adminApi.createDoctorLeave).toHaveBeenCalledWith({
         doctorId: 1,
         leaveType: 'EMERGENCY',
-        startDateTime: '2026-12-19T13:30',
-        endDateTime: '2026-12-19T17:30',
+        startDateTime: `${emergencyDay}T13:30`,
+        endDateTime: `${emergencyDay}T17:30`,
         reason: 'Bác sĩ có lịch hội chẩn cấp cứu ngoại viện đột xuất',
       });
     });

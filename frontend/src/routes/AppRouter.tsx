@@ -1,6 +1,6 @@
 import { Route, Routes } from 'react-router-dom';
 import { AppLayout } from '../components/AppLayout';
-import { ScreenPlaceholder } from '../components/ScreenPlaceholder';
+import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage';
 import { AdminManagementPage } from '../pages/admin/AdminManagementPage';
 import { ForbiddenPage } from '../pages/common/ForbiddenPage';
 import { NotFoundPage } from '../pages/common/NotFoundPage';
@@ -58,17 +58,7 @@ export function AppRouter() {
         {/* Admin screens: SCR-10, SCR-11 */}
         <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>
           <Route path="/admin/management" element={<AdminManagementPage />} />
-          <Route
-            path="/admin/dashboard"
-            element={
-              <ScreenPlaceholder
-                screenCode="SCR-11"
-                title="Dashboard thống kê & Audit AI"
-                description="Theo dõi số lượt khám, tỷ lệ hoàn thành/no-show, xuất CSV và nhật ký an toàn AI."
-                plannedTask="Task T40"
-              />
-            }
-          />
+          <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
         </Route>
 
         <Route path="/forbidden" element={<ForbiddenPage />} />

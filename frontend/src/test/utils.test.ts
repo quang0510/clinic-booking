@@ -1,6 +1,12 @@
 import { AxiosError, AxiosHeaders } from 'axios';
 import { describe, expect, it } from 'vitest';
 import { buildLocalFallbackSuggestion, redactPiiText } from '../api/aiApi';
+import {
+  buildAppointmentsCsv,
+  buildDoctorSummaryCsv,
+  sanitizeCsvCell,
+  UTF8_BOM,
+} from '../utils/csvExport';
 import { formatDateTimeVN, formatDateVN, formatTimeVN } from '../utils/dateTime';
 import { normalizeApiError } from '../utils/errorHandler';
 import {
@@ -14,6 +20,7 @@ import {
   validateMedicalRecordForm,
   validatePatientProfileForm,
   validateRejectReason,
+  validateReportFilter,
   validateSpecialtyForm,
   validateStaffUserForm,
   validateSymptomSuggestionForm,
@@ -382,5 +389,54 @@ describe('dateTime & errorHandler utilities', () => {
         '2026-12-15',
       ),
     ).toEqual({});
+  });
+
+  it('kiểm tra validation bộ lọc báo cáo T40 (FR-RPT-01 E1) và xuất CSV chống CSV Injection (FR-RPT-02, BR-25, TC-16)', () => {
+    expect(validateReportFilter('2026-12-20', '2026-12-10').toDate).toContain(
+      'lớn hơn hoặc bằng ngày bắt đầu',
+    );
+    expect(validateReportFilter('2025-01-01', '2026-12-20').toDate).toContain('tối đa là 365 ngày');
+    expect(validateReportFilter('2026-12-01', '2026-12-31')).toEqual({});
+
+    expect(sanitizeCsvCell('=1+1')).toBe(`"'=1+1"`);
+    expect(sanitizeCsvCell('=CMD("calc")')).toBe(`"'=CMD(""calc"")"`);
+    expect(sanitizeCsvCell('+SUM(A1:A2)')).toBe(`"'+SUM(A1:A2)"`);
+    expect(sanitizeCsvCell('-2+3')).toBe(`"'-2+3"`);
+    expect(sanitizeCsvCell('@HYPERLINK')).toBe(`"'@HYPERLINK"`);
+    expect(sanitizeCsvCell('Nguyễn Văn An')).toBe('Nguyễn Văn An');
+
+    const appointmentsCsv = buildAppointmentsCsv([
+      {
+        appointmentCode: 'CABS-2026-0001',
+        appointmentDate: '2026-12-20',
+        timeSlotLabel: '08:00 - 08:30',
+        patientCode: 'BN-001',
+        patientName: '=1+1',
+        specialtyName: 'Nội tổng quát',
+        doctorName: 'BS.CKII Nguyễn Văn An',
+        status: 'COMPLETED',
+        createdAt: '2026-12-20T07:00:00+07:00',
+      },
+    ]);
+    expect(appointmentsCsv.startsWith(UTF8_BOM)).toBe(true);
+    expect(appointmentsCsv).toContain(`"'=1+1"`);
+    expect(appointmentsCsv.toLowerCase()).not.toContain('diagnosis');
+    expect(appointmentsCsv.toLowerCase()).not.toContain('prescriptions');
+
+    const doctorCsv = buildDoctorSummaryCsv([
+      {
+        doctorId: 101,
+        doctorName: 'BS.CKII Nguyễn Văn An',
+        specialtyId: 1,
+        specialtyName: 'Nội tổng quát',
+        total: 15,
+        completed: 10,
+        cancelled: 3,
+        noShow: 2,
+        completionRate: 66.67,
+      },
+    ]);
+    expect(doctorCsv.startsWith(UTF8_BOM)).toBe(true);
+    expect(doctorCsv).toContain('66.67');
   });
 });
