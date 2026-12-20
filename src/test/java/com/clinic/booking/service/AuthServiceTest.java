@@ -9,6 +9,7 @@ import com.clinic.booking.dto.auth.MessageResponse;
 import com.clinic.booking.dto.auth.RegisterRequest;
 import com.clinic.booking.dto.auth.RegisterResponse;
 import com.clinic.booking.dto.auth.ResetPasswordRequest;
+import com.clinic.booking.entity.AuthProvider;
 import com.clinic.booking.entity.PasswordResetToken;
 import com.clinic.booking.entity.Patient;
 import com.clinic.booking.entity.RefreshToken;
@@ -432,6 +433,220 @@ class AuthServiceTest {
         ))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    void tc10_login_unknownEmailReturnsGeneric401AndRecordsNullActorAudit() {
+        when(userRepository.findByEmailIgnoreCase("ghost@clinic.local")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("  GHOST@clinic.local ", "Clinic@123"), "10.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
+                    assertThat(be.getErrorCode()).isEqualTo("INVALID_CREDENTIALS");
+                    assertThat(be.getMessage()).contains("Email hoặc mật khẩu không chính xác");
+                });
+
+        verify(systemAuditService).record(eq(null), eq("LOGIN_FAILED"), eq("USER"), eq(null), eq("10.0.0.1"), anyString());
+    }
+
+    @Test
+    void tc11_refreshToken_rejectsBlankMalformedAccessTokenExpiredAndLockedUser() {
+        User user = User.builder()
+                .id(20L)
+                .email("refresh@clinic.local")
+                .passwordHash(passwordEncoder.encode("Clinic@123"))
+                .fullName("Bệnh nhân Refresh")
+                .phone("0912345688")
+                .role(Role.PATIENT)
+                .status(UserStatus.ACTIVE)
+                .build();
+
+        // Blank / malformed -> 401
+        assertThatThrownBy(() -> authService.refreshToken("   ", "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED));
+
+        assertThatThrownBy(() -> authService.refreshToken("not.a.jwt", "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED));
+
+        // Access token used as refresh token -> 401
+        String accessToken = jwtService.generateAccessToken(user);
+        assertThatThrownBy(() -> authService.refreshToken(accessToken, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED));
+
+        // Expired refresh token in DB -> 401
+        String rawRefresh = jwtService.generateRefreshToken(user);
+        String tokenHash = AuthService.sha256Hex(rawRefresh);
+        RefreshToken expiredStored = RefreshToken.builder()
+                .id(2L)
+                .user(user)
+                .tokenId(jwtService.extractTokenId(rawRefresh))
+                .tokenHash(tokenHash)
+                .expiresAt(LocalDateTime.now(mutableClock).minusMinutes(1))
+                .revoked(false)
+                .build();
+        when(refreshTokenRepository.findByTokenHash(tokenHash)).thenReturn(Optional.of(expiredStored));
+
+        assertThatThrownBy(() -> authService.refreshToken(rawRefresh, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED));
+
+        // Locked user -> revokes token and throws 401
+        user.setLockedUntil(LocalDateTime.now(mutableClock).plusMinutes(10));
+        RefreshToken validStored = RefreshToken.builder()
+                .id(3L)
+                .user(user)
+                .tokenId(jwtService.extractTokenId(rawRefresh))
+                .tokenHash(tokenHash)
+                .expiresAt(LocalDateTime.now(mutableClock).plusDays(5))
+                .revoked(false)
+                .build();
+        when(refreshTokenRepository.findByTokenHash(tokenHash)).thenReturn(Optional.of(validStored));
+
+        assertThatThrownBy(() -> authService.refreshToken(rawRefresh, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED));
+        assertThat(validStored.isRevoked()).isTrue();
+    }
+
+    @Test
+    void tc12_logout_withoutRefreshTokenRevokesAllActiveTokensForAuthenticatedUser() {
+        User user = User.builder()
+                .id(21L)
+                .email("logout.all@clinic.local")
+                .passwordHash("hash")
+                .fullName("Bệnh nhân Logout")
+                .phone("0912345689")
+                .role(Role.PATIENT)
+                .status(UserStatus.ACTIVE)
+                .build();
+        when(userRepository.findById(21L)).thenReturn(Optional.of(user));
+
+        authService.logout(null, 21L, "127.0.0.1");
+
+        verify(refreshTokenRepository).revokeAllActiveByUserId(eq(21L), any(LocalDateTime.class));
+        verify(systemAuditService).record(eq(user), eq("LOGOUT"), eq("REFRESH_TOKEN"), eq("21"), eq("127.0.0.1"), anyString());
+    }
+
+    @Test
+    void tc13_changePassword_rejectsMismatchSamePasswordAndInactiveAccount() {
+        User activeUser = User.builder()
+                .id(22L)
+                .email("cp.edge@clinic.local")
+                .passwordHash(passwordEncoder.encode("OldPass@123"))
+                .fullName("Bệnh nhân CP")
+                .phone("0912345685")
+                .role(Role.PATIENT)
+                .status(UserStatus.ACTIVE)
+                .build();
+
+        // Confirm password mismatch -> 400 PASSWORD_MISMATCH
+        assertThatThrownBy(() -> authService.changePassword(
+                22L,
+                new ChangePasswordRequest("OldPass@123", "NewPass@123", "DiffPass@123"),
+                "127.0.0.1"
+        ))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("PASSWORD_MISMATCH"));
+
+        // Same as current password -> 400 SAME_AS_CURRENT_PASSWORD (FR-AUTH-05 A1)
+        when(userRepository.findById(22L)).thenReturn(Optional.of(activeUser));
+        assertThatThrownBy(() -> authService.changePassword(
+                22L,
+                new ChangePasswordRequest("OldPass@123", "OldPass@123", "OldPass@123"),
+                "127.0.0.1"
+        ))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("SAME_AS_CURRENT_PASSWORD"));
+
+        // Inactive user -> 403 ACCOUNT_INACTIVE
+        activeUser.setStatus(UserStatus.INACTIVE);
+        assertThatThrownBy(() -> authService.changePassword(
+                22L,
+                new ChangePasswordRequest("OldPass@123", "NewPass@123", "NewPass@123"),
+                "127.0.0.1"
+        ))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(be.getErrorCode()).isEqualTo("ACCOUNT_INACTIVE");
+                });
+    }
+
+    @Test
+    void tc14_forgotPassword_doesNotLeakForUnknownOrInactiveAccount() {
+        when(userRepository.findByEmailIgnoreCase("unknown@clinic.local")).thenReturn(Optional.empty());
+        MessageResponse resp1 = authService.forgotPassword(new ForgotPasswordRequest("unknown@clinic.local"), "127.0.0.1");
+        assertThat(resp1.message()).contains("Nếu email tồn tại");
+
+        User inactive = User.builder()
+                .id(23L)
+                .email("inactive.forgot@clinic.local")
+                .passwordHash("hash")
+                .fullName("Inactive")
+                .phone("0912345686")
+                .role(Role.PATIENT)
+                .status(UserStatus.INACTIVE)
+                .build();
+        when(userRepository.findByEmailIgnoreCase("inactive.forgot@clinic.local")).thenReturn(Optional.of(inactive));
+        MessageResponse resp2 = authService.forgotPassword(new ForgotPasswordRequest("inactive.forgot@clinic.local"), "127.0.0.1");
+        assertThat(resp2.message()).contains("Nếu email tồn tại");
+
+        verify(passwordResetTokenRepository, never()).save(any());
+        verify(authEmailService, never()).sendPasswordResetEmail(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void tc15_oauth2Patient_enforcesEmailPresenceAndPatientOnlyAndAccountStatus() {
+        assertThatThrownBy(() -> authService.authenticateOAuth2Patient(AuthProvider.GOOGLE, "g-1", "  ", "Name", "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("OAUTH2_EMAIL_MISSING"));
+
+        User staffDoctor = User.builder()
+                .id(30L)
+                .email("doctor.oauth@clinic.local")
+                .passwordHash("hash")
+                .fullName("BS OAuth")
+                .phone("0912345687")
+                .role(Role.DOCTOR)
+                .status(UserStatus.ACTIVE)
+                .build();
+        when(userRepository.findByEmailIgnoreCase("doctor.oauth@clinic.local")).thenReturn(Optional.of(staffDoctor));
+
+        assertThatThrownBy(() -> authService.authenticateOAuth2Patient(
+                AuthProvider.GOOGLE, "g-2", "doctor.oauth@clinic.local", "BS OAuth", "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(be.getErrorCode()).isEqualTo("OAUTH2_PATIENT_ONLY");
+                });
+
+        User lockedPatient = User.builder()
+                .id(31L)
+                .email("locked.oauth@clinic.local")
+                .passwordHash("hash")
+                .fullName("PT Locked")
+                .phone("0912345684")
+                .role(Role.PATIENT)
+                .status(UserStatus.ACTIVE)
+                .lockedUntil(LocalDateTime.now(mutableClock).plusMinutes(10))
+                .build();
+        when(userRepository.findByEmailIgnoreCase("locked.oauth@clinic.local")).thenReturn(Optional.of(lockedPatient));
+
+        assertThatThrownBy(() -> authService.authenticateOAuth2Patient(
+                AuthProvider.FACEBOOK, "fb-1", "locked.oauth@clinic.local", "PT Locked", "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.LOCKED);
+                    assertThat(be.getErrorCode()).isEqualTo("ACCOUNT_LOCKED");
+                });
     }
 
     private static final class MutableClock extends Clock {
