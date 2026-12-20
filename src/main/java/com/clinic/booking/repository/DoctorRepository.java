@@ -53,4 +53,38 @@ public interface DoctorRepository extends JpaRepository<Doctor, Long> {
             @Param("status") DoctorStatus status,
             @Param("keyword") String keyword
     );
+
+    @EntityGraph(attributePaths = {"user", "specialty"})
+    @Query("""
+            SELECT d FROM Doctor d
+            JOIN d.user u
+            JOIN d.specialty s
+            WHERE d.status = com.clinic.booking.entity.DoctorStatus.ACTIVE
+              AND s.isActive = true
+              AND u.status = com.clinic.booking.entity.UserStatus.ACTIVE
+              AND (:specialtyId IS NULL OR s.id = :specialtyId)
+              AND (:keyword IS NULL OR :keyword = ''
+                   OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                   OR LOWER(d.title) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                   OR LOWER(s.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                   OR LOWER(COALESCE(d.bio, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                   OR LOWER(COALESCE(d.roomNumber, '')) LIKE LOWER(CONCAT('%', :keyword, '%')))
+            ORDER BY u.fullName ASC
+            """)
+    List<Doctor> searchActiveDoctors(
+            @Param("specialtyId") Long specialtyId,
+            @Param("keyword") String keyword
+    );
+
+    @EntityGraph(attributePaths = {"user", "specialty"})
+    @Query("""
+            SELECT d FROM Doctor d
+            JOIN d.user u
+            JOIN d.specialty s
+            WHERE d.id = :id
+              AND d.status = com.clinic.booking.entity.DoctorStatus.ACTIVE
+              AND s.isActive = true
+              AND u.status = com.clinic.booking.entity.UserStatus.ACTIVE
+            """)
+    Optional<Doctor> findActiveById(@Param("id") Long id);
 }

@@ -8,8 +8,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -60,6 +62,35 @@ public class GlobalExceptionHandler {
                 "Định dạng dữ liệu gửi lên không hợp lệ.",
                 request.getRequestURI(),
                 List.of()
+        );
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiErrorResponse> handleMissingRequestParam(
+            MissingServletRequestParameterException ex,
+            HttpServletRequest request
+    ) {
+        return buildResponse(
+                HttpStatus.BAD_REQUEST,
+                "MISSING_PARAMETER",
+                "Thiếu tham số bắt buộc: " + ex.getParameterName(),
+                request.getRequestURI(),
+                List.of(new ApiErrorResponse.FieldErrorDetail(ex.getParameterName(), "Tham số bắt buộc"))
+        );
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiErrorResponse> handleTypeMismatch(
+            MethodArgumentTypeMismatchException ex,
+            HttpServletRequest request
+    ) {
+        String paramName = ex.getName() != null ? ex.getName() : "parameter";
+        return buildResponse(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_PARAMETER",
+                "Giá trị tham số '" + paramName + "' không đúng định dạng.",
+                request.getRequestURI(),
+                List.of(new ApiErrorResponse.FieldErrorDetail(paramName, "Định dạng không hợp lệ"))
         );
     }
 
