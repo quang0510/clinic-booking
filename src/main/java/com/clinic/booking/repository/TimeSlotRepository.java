@@ -18,6 +18,12 @@ public interface TimeSlotRepository extends JpaRepository<TimeSlot, Long> {
 
     Optional<TimeSlot> findByIdAndScheduleId(Long id, Long scheduleId);
 
+    List<TimeSlot> findByDoctorIdAndSlotDateBetweenOrderBySlotDateAscStartTimeAsc(
+            Long doctorId,
+            LocalDate startDate,
+            LocalDate endDate
+    );
+
     @Query("""
             SELECT ts FROM TimeSlot ts
             WHERE ts.doctor.id = :doctorId

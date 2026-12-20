@@ -15,6 +15,9 @@ public interface DoctorRepository extends JpaRepository<Doctor, Long> {
     @EntityGraph(attributePaths = {"user", "specialty"})
     Optional<Doctor> findWithDetailsById(Long id);
 
+    @EntityGraph(attributePaths = {"user", "specialty"})
+    Optional<Doctor> findWithDetailsByUserId(Long userId);
+
     Optional<Doctor> findByUserId(Long userId);
 
     boolean existsByUserId(Long userId);
