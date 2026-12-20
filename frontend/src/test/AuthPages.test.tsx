@@ -13,6 +13,10 @@ vi.mock('../api/authApi', () => ({
     register: vi.fn(),
     refreshToken: vi.fn(),
     logout: vi.fn(),
+    getOAuth2Providers: vi.fn(),
+    getOAuth2AuthorizationUrl: vi.fn(
+      (provider: string) => `http://localhost:8080/oauth2/authorization/${provider}`,
+    ),
   },
 }));
 
@@ -153,5 +157,39 @@ describe('SCR-02 Authentication Flows (Login, Register & Logout)', () => {
 
     expect(await screen.findByText(/PAT-20261214-0005/)).toBeInTheDocument();
     expect(screen.getByDisplayValue('binh@clinic.vn')).toBeInTheDocument();
+  });
+
+  it('hiển thị nút Google/Facebook trên trang Đăng nhập & Đăng ký và báo rõ nếu chưa cấu hình Client ID', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getOAuth2Providers).mockResolvedValueOnce([
+      { id: 'google', name: 'Google', configured: false, authorizationUrl: '/oauth2/authorization/google' },
+      { id: 'facebook', name: 'Facebook', configured: false, authorizationUrl: '/oauth2/authorization/facebook' },
+    ]);
+
+    renderAppAt('/auth/login');
+
+    const googleBtn = screen.getByRole('button', { name: /Tiếp tục với Google/i });
+    const facebookBtn = screen.getByRole('button', { name: /Tiếp tục với Facebook/i });
+    expect(googleBtn).toBeInTheDocument();
+    expect(facebookBtn).toBeInTheDocument();
+
+    await user.click(googleBtn);
+    expect(
+      await screen.findByText(/GOOGLE_CLIENT_ID \/ GOOGLE_CLIENT_SECRET/i),
+    ).toBeInTheDocument();
+  });
+
+  it('xử lý OAuth2 callback (/auth/oauth2/callback) lưu phiên JWT và điều hướng tới màn hình Bệnh nhân', async () => {
+    window.location.hash =
+      '#accessToken=oauth-access&refreshToken=oauth-refresh&expiresIn=1800&userId=42&fullName=Nguy%E1%BB%85n%20OAuth&email=oauth%40gmail.com&role=PATIENT&provider=GOOGLE';
+
+    renderAppAt('/auth/oauth2/callback');
+
+    await waitFor(() => {
+      expect(window.localStorage.getItem('cabs_auth_session')).toContain('oauth-access');
+    });
+    expect(screen.getByText(/Nguyễn OAuth/i)).toBeInTheDocument();
+
+    window.location.hash = '';
   });
 });

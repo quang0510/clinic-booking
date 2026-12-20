@@ -6,6 +6,7 @@ import com.clinic.booking.dto.auth.ForgotPasswordRequest;
 import com.clinic.booking.dto.auth.LoginRequest;
 import com.clinic.booking.dto.auth.LogoutRequest;
 import com.clinic.booking.dto.auth.MessageResponse;
+import com.clinic.booking.dto.auth.OAuth2ProviderInfo;
 import com.clinic.booking.dto.auth.RefreshTokenRequest;
 import com.clinic.booking.dto.auth.RegisterRequest;
 import com.clinic.booking.dto.auth.RegisterResponse;
@@ -25,12 +26,14 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -46,6 +49,35 @@ public class AuthController {
 
     @Value("${app.jwt.cookie-secure:false}")
     private boolean cookieSecure;
+
+    @Value("${spring.security.oauth2.client.registration.google.client-id:}")
+    private String googleClientId;
+
+    @Value("${spring.security.oauth2.client.registration.facebook.client-id:}")
+    private String facebookClientId;
+
+    @GetMapping("/oauth2/providers")
+    @Operation(summary = "Danh sách nhà cung cấp đăng nhập bên thứ ba (Google, Facebook)")
+    public ResponseEntity<List<OAuth2ProviderInfo>> getOAuth2Providers() {
+        return ResponseEntity.ok(List.of(
+                new OAuth2ProviderInfo(
+                        "google",
+                        "Google",
+                        isConfiguredClientId(googleClientId),
+                        "/oauth2/authorization/google"
+                ),
+                new OAuth2ProviderInfo(
+                        "facebook",
+                        "Facebook",
+                        isConfiguredClientId(facebookClientId),
+                        "/oauth2/authorization/facebook"
+                )
+        ));
+    }
+
+    private boolean isConfiguredClientId(String clientId) {
+        return clientId != null && !clientId.isBlank() && !clientId.startsWith("placeholder-");
+    }
 
     @PostMapping("/register")
     @Operation(summary = "Đăng ký tài khoản bệnh nhân mới (FR-AUTH-01)")

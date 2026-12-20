@@ -15,6 +15,7 @@ import { DoctorDetailPage } from '../pages/public/DoctorDetailPage';
 import { ForgotPasswordPage } from '../pages/public/ForgotPasswordPage';
 import { HomePage } from '../pages/public/HomePage';
 import { LoginPage } from '../pages/public/LoginPage';
+import { OAuth2CallbackPage } from '../pages/public/OAuth2CallbackPage';
 import { RegisterPage } from '../pages/public/RegisterPage';
 import { ReceptionistDeskPage } from '../pages/receptionist/ReceptionistDeskPage';
 import { ProtectedRoute } from './ProtectedRoute';
@@ -29,6 +30,7 @@ export function AppRouter() {
         <Route path="/auth/login" element={<LoginPage />} />
         <Route path="/auth/register" element={<RegisterPage />} />
         <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/auth/oauth2/callback" element={<OAuth2CallbackPage />} />
 
         {/* Patient screens: SCR-03, SCR-04, SCR-05 */}
         <Route element={<ProtectedRoute allowedRoles={['PATIENT']} />}>

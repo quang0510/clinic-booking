@@ -4,6 +4,9 @@ import com.clinic.booking.security.ClinicUserDetailsService;
 import com.clinic.booking.security.JwtAuthenticationFilter;
 import com.clinic.booking.security.RestAccessDeniedHandler;
 import com.clinic.booking.security.RestAuthenticationEntryPoint;
+import com.clinic.booking.security.oauth2.HttpCookieOAuth2AuthorizationRequestRepository;
+import com.clinic.booking.security.oauth2.OAuth2AuthenticationFailureHandler;
+import com.clinic.booking.security.oauth2.OAuth2AuthenticationSuccessHandler;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -40,6 +43,9 @@ public class SecurityConfig {
     private final ClinicUserDetailsService userDetailsService;
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
     private final RestAccessDeniedHandler accessDeniedHandler;
+    private final HttpCookieOAuth2AuthorizationRequestRepository oauth2AuthorizationRequestRepository;
+    private final OAuth2AuthenticationSuccessHandler oauth2AuthenticationSuccessHandler;
+    private final OAuth2AuthenticationFailureHandler oauth2AuthenticationFailureHandler;
 
     @Value("${app.cors.allowed-origins:http://localhost:3000,http://localhost:5173}")
     private String allowedOrigins;
@@ -63,6 +69,9 @@ public class SecurityConfig {
                                 "/api/v1/auth/logout",
                                 "/api/v1/auth/forgot-password",
                                 "/api/v1/auth/reset-password",
+                                "/api/v1/auth/oauth2/providers",
+                                "/oauth2/**",
+                                "/login/oauth2/**",
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",
@@ -71,6 +80,17 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/specialties/**", "/api/v1/doctors/**").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
+                )
+                .oauth2Login(oauth2 -> oauth2
+                        .authorizationEndpoint(authorization -> authorization
+                                .baseUri("/oauth2/authorization")
+                                .authorizationRequestRepository(oauth2AuthorizationRequestRepository)
+                        )
+                        .redirectionEndpoint(redirection -> redirection
+                                .baseUri("/login/oauth2/code/*")
+                        )
+                        .successHandler(oauth2AuthenticationSuccessHandler)
+                        .failureHandler(oauth2AuthenticationFailureHandler)
                 )
                 .authenticationProvider(authenticationProvider())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)

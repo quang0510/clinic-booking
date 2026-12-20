@@ -2,6 +2,7 @@ import { Check, Circle, Eye, EyeOff, UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { AlertBanner } from '../../components/AlertBanner';
+import { SocialAuthButtons } from '../../components/SocialAuthButtons';
 import { useAuth } from '../../hooks/useAuth';
 import { ROLE_DEFAULT_ROUTES, type RegisterRequest } from '../../types/auth';
 import { normalizeApiError } from '../../utils/errorHandler';
@@ -283,6 +284,8 @@ export function RegisterPage() {
             )}
           </button>
         </form>
+
+        <SocialAuthButtons mode="register" disabled={isSubmitting} />
       </div>
 
       <p className="auth-divider-note">

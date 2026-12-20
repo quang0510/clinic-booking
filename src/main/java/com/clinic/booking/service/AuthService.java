@@ -10,6 +10,7 @@ import com.clinic.booking.dto.auth.MessageResponse;
 import com.clinic.booking.dto.auth.RegisterRequest;
 import com.clinic.booking.dto.auth.RegisterResponse;
 import com.clinic.booking.dto.auth.ResetPasswordRequest;
+import com.clinic.booking.entity.AuthProvider;
 import com.clinic.booking.entity.PasswordResetToken;
 import com.clinic.booking.entity.Patient;
 import com.clinic.booking.entity.RefreshToken;
@@ -210,6 +211,115 @@ public class AuthService {
         );
 
         return response;
+    }
+
+    @Transactional
+    public AuthResponse authenticateOAuth2Patient(
+            AuthProvider provider,
+            String providerId,
+            String rawEmail,
+            String rawFullName,
+            String clientIp
+    ) {
+        if (rawEmail == null || rawEmail.isBlank()) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "OAUTH2_EMAIL_MISSING",
+                    "Tài khoản " + provider.name() + " không cung cấp địa chỉ email hợp lệ. Vui lòng cấp quyền email hoặc đăng ký thủ công."
+            );
+        }
+
+        String normalizedEmail = normalizeEmail(rawEmail);
+        String resolvedFullName = (rawFullName == null || rawFullName.isBlank())
+                ? normalizedEmail.substring(0, normalizedEmail.indexOf('@'))
+                : rawFullName.trim();
+        if (resolvedFullName.length() > 100) {
+            resolvedFullName = resolvedFullName.substring(0, 100);
+        }
+
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        User user = userRepository.findByEmailIgnoreCase(normalizedEmail).orElse(null);
+
+        if (user == null) {
+            User newUser = User.builder()
+                    .email(normalizedEmail)
+                    .passwordHash(passwordEncoder.encode(generateSecureResetToken()))
+                    .fullName(resolvedFullName)
+                    .phone("0000000000")
+                    .role(Role.PATIENT)
+                    .status(UserStatus.ACTIVE)
+                    .authProvider(provider)
+                    .providerId(providerId)
+                    .failedLoginAttempts(0)
+                    .lastLoginAt(now)
+                    .build();
+            user = userRepository.save(newUser);
+
+            String patientCode = generateUniquePatientCode();
+            Patient patient = Patient.builder()
+                    .user(user)
+                    .patientCode(patientCode)
+                    .fullName(user.getFullName())
+                    .phone(user.getPhone())
+                    .bloodType("UNKNOWN")
+                    .build();
+            patientRepository.save(patient);
+
+            systemAuditService.record(
+                    user,
+                    "OAUTH2_REGISTER_PATIENT",
+                    "USER",
+                    String.valueOf(user.getId()),
+                    clientIp,
+                    "Đăng ký bệnh nhân qua " + provider.name() + " với mã hồ sơ " + patientCode
+            );
+        } else {
+            if (user.getRole() != Role.PATIENT) {
+                throw new BusinessException(
+                        HttpStatus.FORBIDDEN,
+                        "OAUTH2_PATIENT_ONLY",
+                        "Đăng nhập bằng Google/Facebook chỉ dành cho tài khoản Bệnh nhân. Nhân sự vui lòng đăng nhập bằng Email & Mật khẩu."
+                );
+            }
+            if (!user.isActive()) {
+                throw new BusinessException(
+                        HttpStatus.FORBIDDEN,
+                        "ACCOUNT_INACTIVE",
+                        "Tài khoản đã bị khóa, vui lòng liên hệ phòng khám."
+                );
+            }
+            if (user.isLocked(now)) {
+                long remainingMinutes = calculateRemainingLockMinutes(now, user.getLockedUntil());
+                throw new BusinessException(
+                        HttpStatus.LOCKED,
+                        "ACCOUNT_LOCKED",
+                        "Tài khoản đang bị tạm khóa. Vui lòng thử lại sau " + remainingMinutes + " phút."
+                );
+            }
+
+            if (user.getAuthProvider() == null || user.getAuthProvider() == AuthProvider.LOCAL) {
+                user.setAuthProvider(provider);
+            }
+            if (providerId != null && !providerId.isBlank() && (user.getProviderId() == null || user.getProviderId().isBlank())) {
+                user.setProviderId(providerId);
+            }
+            user.setFailedLoginAttempts(0);
+            user.setFirstFailedLoginAt(null);
+            user.setLockedUntil(null);
+            user.setLastLoginAt(now);
+            user = userRepository.save(user);
+
+            systemAuditService.record(
+                    user,
+                    "OAUTH2_LOGIN_SUCCESS",
+                    "USER",
+                    String.valueOf(user.getId()),
+                    clientIp,
+                    "Đăng nhập thành công qua " + provider.name()
+            );
+        }
+
+        return issueSessionTokens(user, now);
     }
 
     @Transactional

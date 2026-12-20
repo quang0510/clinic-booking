@@ -2,7 +2,7 @@ import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import type { AuthResponse, StoredSession } from '../types/auth';
 import { clearSession, loadSession, saveSessionFromAuthResponse } from '../utils/storage';
 
-const API_BASE_URL =
+export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8080/api/v1';
 
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {

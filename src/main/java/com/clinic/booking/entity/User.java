@@ -56,6 +56,14 @@ public class User {
     @Builder.Default
     private UserStatus status = UserStatus.ACTIVE;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "auth_provider", nullable = false, length = 20)
+    @Builder.Default
+    private AuthProvider authProvider = AuthProvider.LOCAL;
+
+    @Column(name = "provider_id", length = 150)
+    private String providerId;
+
     @Column(name = "failed_login_attempts", nullable = false)
     @Builder.Default
     private Integer failedLoginAttempts = 0;
@@ -89,6 +97,9 @@ public class User {
         LocalDateTime now = LocalDateTime.now(CLINIC_ZONE);
         if (this.status == null) {
             this.status = UserStatus.ACTIVE;
+        }
+        if (this.authProvider == null) {
+            this.authProvider = AuthProvider.LOCAL;
         }
         if (this.failedLoginAttempts == null) {
             this.failedLoginAttempts = 0;

@@ -1,11 +1,17 @@
 import type {
   AuthResponse,
   LoginRequest,
+  OAuth2ProviderId,
+  OAuth2ProviderInfo,
   RegisterRequest,
   RegisterResponse,
 } from '../types/auth';
 import type { ChangePasswordPayload, MessageResponse } from '../types/patient';
-import { httpClient } from './httpClient';
+import { API_BASE_URL, httpClient } from './httpClient';
+
+function getBackendOrigin(): string {
+  return API_BASE_URL.replace(/\/api\/v1\/?$/, '');
+}
 
 export const authApi = {
   async login(payload: LoginRequest): Promise<AuthResponse> {
@@ -33,5 +39,14 @@ export const authApi = {
   async changePassword(payload: ChangePasswordPayload): Promise<MessageResponse> {
     const { data } = await httpClient.post<MessageResponse>('/auth/change-password', payload);
     return data;
+  },
+
+  async getOAuth2Providers(): Promise<OAuth2ProviderInfo[]> {
+    const { data } = await httpClient.get<OAuth2ProviderInfo[]>('/auth/oauth2/providers');
+    return data;
+  },
+
+  getOAuth2AuthorizationUrl(provider: OAuth2ProviderId): string {
+    return `${getBackendOrigin()}/oauth2/authorization/${provider}`;
   },
 };

@@ -1,5 +1,14 @@
 export type Role = 'PATIENT' | 'DOCTOR' | 'RECEPTIONIST' | 'ADMIN';
 
+export type OAuth2ProviderId = 'google' | 'facebook';
+
+export interface OAuth2ProviderInfo {
+  id: OAuth2ProviderId;
+  name: string;
+  configured: boolean;
+  authorizationUrl: string;
+}
+
 export interface AuthUserSummary {
   id: number;
   fullName: string;

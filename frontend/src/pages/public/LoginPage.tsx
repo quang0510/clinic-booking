@@ -2,6 +2,7 @@ import { Eye, EyeOff, LogIn } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertBanner } from '../../components/AlertBanner';
+import { SocialAuthButtons } from '../../components/SocialAuthButtons';
 import { useAuth } from '../../hooks/useAuth';
 import { ROLE_DEFAULT_ROUTES } from '../../types/auth';
 import { normalizeApiError } from '../../utils/errorHandler';
@@ -12,6 +13,7 @@ interface LoginLocationState {
   from?: string;
   registeredEmail?: string;
   registeredMessage?: string;
+  oauthError?: string;
 }
 
 export function LoginPage() {
@@ -97,6 +99,11 @@ export function LoginPage() {
         )}
 
         {submitError && <AlertBanner variant="error">{submitError}</AlertBanner>}
+        {!submitError && state?.oauthError && (
+          <AlertBanner variant="error" title="Đăng nhập bên thứ ba không thành công">
+            {state.oauthError}
+          </AlertBanner>
+        )}
 
         <form className="form-stack" onSubmit={handleSubmit} noValidate>
           <div className="form-field">
@@ -177,6 +184,8 @@ export function LoginPage() {
             )}
           </button>
         </form>
+
+        <SocialAuthButtons mode="login" disabled={isSubmitting} />
       </div>
 
       <p className="auth-divider-note">

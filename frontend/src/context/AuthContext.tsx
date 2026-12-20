@@ -24,6 +24,7 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   sessionExpiredNotice: string | null;
   login: (payload: LoginRequest) => Promise<AuthResponse>;
+  completeOAuth2Login: (response: AuthResponse) => void;
   register: (payload: RegisterRequest) => Promise<RegisterResponse>;
   logout: () => Promise<void>;
   clearSessionExpiredNotice: () => void;
@@ -66,6 +67,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return response;
   }, []);
 
+  const completeOAuth2Login = useCallback((response: AuthResponse): void => {
+    const nextSession = saveSessionFromAuthResponse(response);
+    setSession(nextSession);
+    setSessionExpiredNotice(null);
+  }, []);
+
   const register = useCallback(async (payload: RegisterRequest): Promise<RegisterResponse> => {
     return authApi.register({
       ...payload,
@@ -99,11 +106,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       isAuthenticated: Boolean(session?.accessToken && session?.user),
       sessionExpiredNotice,
       login,
+      completeOAuth2Login,
       register,
       logout,
       clearSessionExpiredNotice,
     }),
-    [session, sessionExpiredNotice, login, register, logout, clearSessionExpiredNotice],
+    [session, sessionExpiredNotice, login, completeOAuth2Login, register, logout, clearSessionExpiredNotice],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
