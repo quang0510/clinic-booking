@@ -5,6 +5,7 @@ public record SpecialtyResponse(
         String code,
         String name,
         String description,
-        Boolean isActive
+        Boolean isActive,
+        long doctorCount
 ) {
 }
