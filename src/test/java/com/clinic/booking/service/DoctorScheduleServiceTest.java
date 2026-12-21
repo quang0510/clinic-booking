@@ -401,6 +401,107 @@ class DoctorScheduleServiceTest {
                 .isEqualTo("SLOT_HAS_BOOKINGS");
     }
 
+    @Test
+    void createSchedules_exactSingleSlotAndNonDivisibleRemainderBoundaries() {
+        Doctor doctor = sampleDoctor(10L, DoctorStatus.ACTIVE, UserStatus.ACTIVE, true);
+        User admin = sampleUser(1L, "Quản trị viên", Role.ADMIN, UserStatus.ACTIVE);
+        LocalDate tomorrow = LocalDate.of(2026, 12, 21);
+
+        when(doctorRepository.findWithDetailsById(10L)).thenReturn(Optional.of(doctor));
+        when(doctorScheduleRepository.findOverlappingSchedules(eq(10L), any(), any(), any())).thenReturn(List.of());
+        when(doctorScheduleRepository.countOverlappingApprovedLeaves(eq(10L), any(), any())).thenReturn(0L);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
+        AtomicLong scheduleSeq = new AtomicLong(300L);
+        when(doctorScheduleRepository.save(any(DoctorSchedule.class))).thenAnswer(inv -> {
+            DoctorSchedule sch = inv.getArgument(0);
+            sch.setId(scheduleSeq.incrementAndGet());
+            return sch;
+        });
+        AtomicLong slotSeq = new AtomicLong(3000L);
+        when(timeSlotRepository.saveAll(anyList())).thenAnswer(inv -> {
+            List<TimeSlot> slots = inv.getArgument(0);
+            slots.forEach(s -> s.setId(slotSeq.incrementAndGet()));
+            return slots;
+        });
+
+        // Exact boundary: 30-min shift with 30-min slot -> exactly 1 slot
+        CreateDoctorScheduleResponse singleSlotRes = service.createSchedules(
+                new CreateDoctorScheduleRequest(10L, ScheduleCreationMode.SINGLE, tomorrow, null, null,
+                        LocalTime.of(8, 0), LocalTime.of(8, 30), 30, 1),
+                1L, "127.0.0.1"
+        );
+        assertThat(singleSlotRes.totalGeneratedSlots()).isEqualTo(1);
+        assertThat(singleSlotRes.schedules().get(0).slots().get(0).startTime()).isEqualTo(LocalTime.of(8, 0));
+        assertThat(singleSlotRes.schedules().get(0).slots().get(0).endTime()).isEqualTo(LocalTime.of(8, 30));
+
+        // Non-divisible shift: 100-min shift (08:00..09:40) with 30-min slot -> 3 full slots, drops 10-min remainder
+        CreateDoctorScheduleResponse remainderRes = service.createSchedules(
+                new CreateDoctorScheduleRequest(10L, ScheduleCreationMode.SINGLE, tomorrow.plusDays(1), null, null,
+                        LocalTime.of(8, 0), LocalTime.of(9, 40), 30, 2),
+                1L, "127.0.0.1"
+        );
+        assertThat(remainderRes.totalGeneratedSlots()).isEqualTo(3);
+        assertThat(remainderRes.schedules().get(0).slots().get(2).endTime()).isEqualTo(LocalTime.of(9, 30));
+    }
+
+    @Test
+    void createAndUpdateSchedules_additionalBoundaries_pastTodayTimeRangeLimitInactiveSpecialtyAndPastSlot() {
+        // getSchedules invalid range -> 400 INVALID_DATE_RANGE
+        assertThatThrownBy(() -> service.getSchedules(null, null, LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 21)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getErrorCode())
+                .isEqualTo("INVALID_DATE_RANGE");
+
+        // Doctor in INACTIVE specialty -> 400 DOCTOR_INACTIVE (BR-06)
+        Doctor inactiveSpecDoctor = sampleDoctor(12L, DoctorStatus.ACTIVE, UserStatus.ACTIVE, false);
+        when(doctorRepository.findWithDetailsById(12L)).thenReturn(Optional.of(inactiveSpecDoctor));
+        assertThatThrownBy(() -> service.createSchedules(
+                new CreateDoctorScheduleRequest(12L, ScheduleCreationMode.SINGLE, LocalDate.of(2026, 12, 21),
+                        null, null, LocalTime.of(8, 0), LocalTime.of(12, 0), 30, 1),
+                1L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getErrorCode())
+                .isEqualTo("DOCTOR_INACTIVE");
+
+        Doctor activeDoctor = sampleDoctor(10L, DoctorStatus.ACTIVE, UserStatus.ACTIVE, true);
+        when(doctorRepository.findWithDetailsById(10L)).thenReturn(Optional.of(activeDoctor));
+
+        // Today's shift already ended (FIXED_CLOCK = 2026-12-20 10:00) -> 400 PAST_TIME_NOT_ALLOWED
+        assertThatThrownBy(() -> service.createSchedules(
+                new CreateDoctorScheduleRequest(10L, ScheduleCreationMode.SINGLE, LocalDate.of(2026, 12, 20),
+                        null, null, LocalTime.of(8, 0), LocalTime.of(10, 0), 30, 1),
+                1L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getErrorCode())
+                .isEqualTo("PAST_TIME_NOT_ALLOWED");
+
+        // Range > 90 days -> 400 DATE_RANGE_TOO_LONG
+        assertThatThrownBy(() -> service.createSchedules(
+                new CreateDoctorScheduleRequest(10L, ScheduleCreationMode.RANGE, LocalDate.of(2026, 12, 21),
+                        LocalDate.of(2026, 12, 21).plusDays(91), List.of(1), LocalTime.of(8, 0), LocalTime.of(12, 0), 30, 1),
+                1L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getErrorCode())
+                .isEqualTo("DATE_RANGE_TOO_LONG");
+
+        // Updating a past slot -> 400 PAST_SLOT_IMMUTABLE
+        DoctorSchedule pastSchedule = DoctorSchedule.builder()
+                .id(105L).doctor(activeDoctor).workDate(LocalDate.of(2026, 12, 20))
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(10, 0)).build();
+        TimeSlot pastSlot = TimeSlot.builder()
+                .id(505L).schedule(pastSchedule).doctor(activeDoctor)
+                .slotDate(LocalDate.of(2026, 12, 20)).startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(9, 30))
+                .maxPatients(1).bookedCount(0).status(TimeSlotStatus.AVAILABLE).build();
+        when(doctorScheduleRepository.findById(105L)).thenReturn(Optional.of(pastSchedule));
+        when(timeSlotRepository.findByIdAndScheduleId(505L, 105L)).thenReturn(Optional.of(pastSlot));
+
+        assertThatThrownBy(() -> service.updateSlotStatus(
+                105L, 505L, new UpdateTimeSlotStatusRequest(TimeSlotStatus.BLOCKED), 1L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(ex -> ((BusinessException) ex).getErrorCode())
+                .isEqualTo("PAST_SLOT_IMMUTABLE");
+    }
+
     private Doctor sampleDoctor(Long id, DoctorStatus status, UserStatus userStatus, boolean specialtyActive) {
         Specialty specialty = Specialty.builder()
                 .id(2L)

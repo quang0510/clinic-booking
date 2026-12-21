@@ -15,4 +15,5 @@ Thư mục này lưu lại nhật ký các công việc (task) mà bạn yêu c�
 - [2026-12-11.md](./2026-12-11.md) — Kiểm tra nhật ký dự án và thiết lập thư mục `research/` theo dõi công việc hằng ngày.
 - [2026-12-14.md](./2026-12-14.md) — Hoàn thành các Task T07, T08 (Backend Auth & RBAC — 40/40 test PASS) và T33, T34, T35, T36, T37 (Frontend Layout/Auth SCR-02, Trang chủ & Chi tiết BS SCR-01/SCR-04, AI Gợi ý chuyên khoa SCR-03, Wizard Đặt lịch 3 bước, Lịch khám của tôi SCR-05, Hồ sơ SK & Chuông thông báo SCR-06, Quầy Lễ tân điều phối & Walk-in SCR-07 — 32/32 test PASS).
 - [2026-12-15.md](./2026-12-15.md) — Hoàn thành Task T38 (Màn hình Bác sĩ SCR-08 Lịch khám ngày & Đăng ký lịch nghỉ; SCR-09 Thẻ Tóm tắt bệnh án AI cảnh báo dị ứng, Form EMR, Kê đơn thuốc động, Khóa 24h Addendum & In đơn thuốc — 39/39 test PASS).
-- [2026-12-20.md](./2026-12-20.md) — Hoàn thành Task T39 (Màn hình Quản trị viên SCR-10: CRUD Tài khoản & RBAC, Chuyên khoa, Hồ sơ Bác sĩ, Ca làm việc & Lưới Slot, Duyệt lịch nghỉ & Nghỉ đột xuất — 47/47 test PASS).
+- [2026-12-20.md](./2026-12-20.md) — Hoàn thành Task T39, T40, OAuth2 Google/Facebook và các Task Backend T09–T15 (169/169 test PASS).
+- [2026-12-21.md](./2026-12-21.md) — Hoàn thành Task T16 (Unit & Integration Test cho PAT, DOC, SCH và bác sĩ nghỉ đột xuất — TC-03..TC-06, 184/184 test PASS).

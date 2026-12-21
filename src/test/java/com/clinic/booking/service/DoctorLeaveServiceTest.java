@@ -367,6 +367,150 @@ class DoctorLeaveServiceTest {
                 });
     }
 
+    @Test
+    void listAndGetLeaves_enforcesDateRangeAndDoctorOwnershipBoundaries() {
+        Doctor doctor = sampleDoctor(10L, 100L, DoctorStatus.ACTIVE, UserStatus.ACTIVE);
+        Doctor otherDoctor = sampleDoctor(20L, 200L, DoctorStatus.ACTIVE, UserStatus.ACTIVE);
+
+        // toDate < fromDate -> 400 INVALID_DATE_RANGE
+        assertThatThrownBy(() -> service.listLeaves(
+                null, null, null, LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 21), 1L, Role.ADMIN))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo("INVALID_DATE_RANGE");
+
+        // DOCTOR listing overrides any requested doctorId with own doctorId
+        when(doctorRepository.findWithDetailsByUserId(100L)).thenReturn(Optional.of(doctor));
+        when(doctorLeaveRepository.searchLeaves(eq(10L), any(), any(), any(), any())).thenReturn(List.of());
+        assertThat(service.listLeaves(20L, null, null, null, null, 100L, Role.DOCTOR)).isEmpty();
+        verify(doctorLeaveRepository).searchLeaves(eq(10L), any(), any(), any(), any());
+
+        // DOCTOR viewing another doctor's leave -> 403 ACCESS_DENIED
+        DoctorLeave otherLeave = DoctorLeave.builder()
+                .id(700L)
+                .doctor(otherDoctor)
+                .leaveType(LeaveType.PLANNED)
+                .startDateTime(LocalDateTime.of(2026, 12, 22, 8, 0))
+                .endDateTime(LocalDateTime.of(2026, 12, 22, 12, 0))
+                .reason("Nghỉ phép bác sĩ khác")
+                .status(LeaveStatus.PENDING)
+                .build();
+        when(doctorLeaveRepository.findWithDetailsById(700L)).thenReturn(Optional.of(otherLeave));
+
+        assertThatThrownBy(() -> service.getLeaveById(700L, 100L, Role.DOCTOR))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(be.getErrorCode()).isEqualTo("ACCESS_DENIED");
+                });
+    }
+
+    @Test
+    void previewImpact_reportsAffectedAndCheckedInAppointmentsAccurately() {
+        Doctor doctor = sampleDoctor(10L, 100L, DoctorStatus.ACTIVE, UserStatus.ACTIVE);
+        LocalDate tomorrow = LocalDate.of(2026, 12, 21);
+        TimeSlot slot1 = sampleSlot(101L, doctor, tomorrow, LocalTime.of(13, 30), LocalTime.of(14, 0), 1, TimeSlotStatus.FULL);
+        TimeSlot slot2 = sampleSlot(102L, doctor, tomorrow, LocalTime.of(14, 0), LocalTime.of(14, 30), 1, TimeSlotStatus.FULL);
+        Appointment confirmed = sampleAppointment(201L, "APT-20261221-0001", doctor, slot1, AppointmentStatus.CONFIRMED);
+        Appointment checkedIn = sampleAppointment(202L, "APT-20261221-0002", doctor, slot2, AppointmentStatus.CHECKED_IN);
+
+        when(doctorRepository.findWithDetailsById(10L)).thenReturn(Optional.of(doctor));
+        when(timeSlotRepository.findByDoctorIdAndSlotDateBetweenOrderBySlotDateAscStartTimeAsc(10L, tomorrow, tomorrow))
+                .thenReturn(List.of(slot1, slot2));
+        when(appointmentRepository.findByTimeSlotIdsAndStatuses(eq(List.of(101L, 102L)), eq(java.util.EnumSet.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED))))
+                .thenReturn(List.of(confirmed));
+        when(appointmentRepository.findByTimeSlotIdsAndStatuses(eq(List.of(101L, 102L)), eq(java.util.EnumSet.of(AppointmentStatus.CHECKED_IN))))
+                .thenReturn(List.of(checkedIn));
+
+        var preview = service.previewImpact(
+                10L,
+                LocalDateTime.of(tomorrow, LocalTime.of(13, 30)),
+                LocalDateTime.of(tomorrow, LocalTime.of(17, 30)),
+                1L,
+                Role.ADMIN
+        );
+
+        assertThat(preview.overlappingSlotCount()).isEqualTo(2);
+        assertThat(preview.affectedAppointmentCount()).isEqualTo(1);
+        assertThat(preview.affectedAppointmentCodes()).containsExactly("APT-20261221-0001");
+        assertThat(preview.hasCheckedInAppointments()).isTrue();
+        assertThat(preview.checkedInAppointmentCodes()).containsExactly("APT-20261221-0002");
+    }
+
+    @Test
+    void createAndApproveLeave_additionalBoundaries_rangeLimitReasonOverlapAndReceptionistPlanned() {
+        Doctor doctor = sampleDoctor(10L, 100L, DoctorStatus.ACTIVE, UserStatus.ACTIVE);
+        LocalDate tomorrow = LocalDate.of(2026, 12, 21);
+
+        // Missing doctorId for ADMIN -> 400 DOCTOR_ID_REQUIRED
+        assertThatThrownBy(() -> service.createLeave(
+                new CreateDoctorLeaveRequest(null, LeaveType.EMERGENCY,
+                        LocalDateTime.of(tomorrow, LocalTime.of(8, 0)), LocalDateTime.of(tomorrow, LocalTime.of(12, 0)),
+                        "Thiếu bác sĩ", null),
+                1L, Role.ADMIN, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo("DOCTOR_ID_REQUIRED");
+
+        when(doctorRepository.findWithDetailsById(10L)).thenReturn(Optional.of(doctor));
+
+        // Leave range > 365 days -> 400 LEAVE_RANGE_TOO_LONG
+        assertThatThrownBy(() -> service.createLeave(
+                new CreateDoctorLeaveRequest(10L, LeaveType.PLANNED,
+                        LocalDateTime.of(tomorrow, LocalTime.of(8, 0)), LocalDateTime.of(tomorrow.plusDays(366), LocalTime.of(12, 0)),
+                        "Nghỉ quá giới hạn 1 năm", null),
+                1L, Role.ADMIN, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo("LEAVE_RANGE_TOO_LONG");
+
+        // Reason trimmed < 5 chars -> 400 INVALID_REASON
+        assertThatThrownBy(() -> service.createLeave(
+                new CreateDoctorLeaveRequest(10L, LeaveType.EMERGENCY,
+                        LocalDateTime.of(tomorrow, LocalTime.of(8, 0)), LocalDateTime.of(tomorrow, LocalTime.of(12, 0)),
+                        "  abc ", null),
+                1L, Role.ADMIN, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo("INVALID_REASON");
+
+        // Overlapping active leave -> 409 LEAVE_OVERLAP
+        DoctorLeave existingLeave = DoctorLeave.builder().id(888L).doctor(doctor).status(LeaveStatus.APPROVED).build();
+        when(doctorLeaveRepository.findOverlappingLeaves(eq(10L), any(), any(), anyCollection()))
+                .thenReturn(List.of(existingLeave));
+        assertThatThrownBy(() -> service.createLeave(
+                new CreateDoctorLeaveRequest(10L, LeaveType.EMERGENCY,
+                        LocalDateTime.of(tomorrow, LocalTime.of(8, 0)), LocalDateTime.of(tomorrow, LocalTime.of(12, 0)),
+                        "Lịch nghỉ bị chồng lấn", null),
+                1L, Role.ADMIN, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(be.getErrorCode()).isEqualTo("LEAVE_OVERLAP");
+                });
+
+        // Approve PENDING leave when overlapping another APPROVED leave -> 409 LEAVE_OVERLAP
+        DoctorLeave pendingLeave = DoctorLeave.builder()
+                .id(889L)
+                .doctor(doctor)
+                .leaveType(LeaveType.PLANNED)
+                .startDateTime(LocalDateTime.of(tomorrow, LocalTime.of(8, 0)))
+                .endDateTime(LocalDateTime.of(tomorrow, LocalTime.of(12, 0)))
+                .reason("Nghỉ phép chờ duyệt")
+                .status(LeaveStatus.PENDING)
+                .build();
+        when(doctorLeaveRepository.findWithDetailsById(889L)).thenReturn(Optional.of(pendingLeave));
+        assertThatThrownBy(() -> service.approveLeave(889L, null, 1L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(be.getErrorCode()).isEqualTo("LEAVE_OVERLAP");
+                });
+    }
+
     private Doctor sampleDoctor(Long doctorId, Long userId, DoctorStatus doctorStatus, UserStatus userStatus) {
         User user = User.builder()
                 .id(userId)
