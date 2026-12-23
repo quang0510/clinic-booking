@@ -2,6 +2,7 @@ package com.clinic.booking.service;
 
 import com.clinic.booking.entity.Appointment;
 import com.clinic.booking.entity.AppointmentStatus;
+import com.clinic.booking.entity.Doctor;
 import com.clinic.booking.entity.Notification;
 import com.clinic.booking.entity.NotificationEmailStatus;
 import com.clinic.booking.entity.Role;
@@ -26,6 +27,7 @@ public class AppointmentNotificationService {
     public static final String TYPE_APPOINTMENT_CREATED = "APPOINTMENT_CREATED";
     public static final String TYPE_APPOINTMENT_CONFIRMED = "APPOINTMENT_CONFIRMED";
     public static final String TYPE_APPOINTMENT_CANCELLED = "APPOINTMENT_CANCELLED";
+    public static final String TYPE_APPOINTMENT_RESCHEDULED = "APPOINTMENT_RESCHEDULED";
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
@@ -190,6 +192,116 @@ public class AppointmentNotificationService {
                     .user(doctorUser)
                     .appointment(appointment)
                     .type(TYPE_APPOINTMENT_CANCELLED)
+                    .title(doctorNoticeTitle)
+                    .message(doctorNoticeMessage)
+                    .isRead(false)
+                    .emailStatus(NotificationEmailStatus.SKIPPED)
+                    .build());
+        }
+    }
+
+    /**
+     * Gửi thông báo đổi lịch khám (FR-BOK-04, FR-NOT-01):
+     * - Gửi In-app & Email cho Bệnh nhân (nếu có tài khoản).
+     * - Gửi In-app cho Bác sĩ cũ (nếu lịch trước đó đã CONFIRMED).
+     */
+    public void notifyAppointmentRescheduled(
+            Appointment appointment,
+            TimeSlot oldSlot,
+            Doctor oldDoctor,
+            AppointmentStatus previousStatus,
+            Role actorRole,
+            String reason
+    ) {
+        if (appointment == null || appointment.getPatient() == null || appointment.getTimeSlot() == null || oldSlot == null) {
+            return;
+        }
+
+        TimeSlot newSlot = appointment.getTimeSlot();
+        String oldDate = oldSlot.getSlotDate().format(DATE_FMT);
+        String oldTime = oldSlot.getStartTime().format(TIME_FMT) + " - " + oldSlot.getEndTime().format(TIME_FMT);
+        String newDate = newSlot.getSlotDate().format(DATE_FMT);
+        String newTime = newSlot.getStartTime().format(TIME_FMT) + " - " + newSlot.getEndTime().format(TIME_FMT);
+
+        String newDoctorTitle = appointment.getDoctor().getTitle() != null ? appointment.getDoctor().getTitle().trim() : "";
+        String newDoctorFullName = appointment.getDoctor().getUser().getFullName();
+        String newDoctorDisplay = newDoctorTitle.isEmpty() ? newDoctorFullName : newDoctorTitle + " " + newDoctorFullName;
+        String roomInfo = appointment.getDoctor().getRoomNumber() != null && !appointment.getDoctor().getRoomNumber().isBlank()
+                ? appointment.getDoctor().getRoomNumber()
+                : "Đang cập nhật";
+        String rescheduledByLabel = actorRole == Role.RECEPTIONIST ? "Lễ tân phòng khám" : "Bệnh nhân";
+        String reasonLine = (reason != null && !reason.isBlank()) ? reason.trim() : "Không nêu lý do";
+        String statusNote = appointment.getStatus() == AppointmentStatus.CONFIRMED
+                ? "Lịch khám của bạn vẫn giữ trạng thái ĐÃ XÁC NHẬN (CONFIRMED). Vui lòng đến trước giờ khám 15 phút."
+                : "Lịch khám đã chuyển sang trạng thái CHỜ XÁC NHẬN (PENDING) do thay đổi bác sĩ hoặc đang chờ phòng khám xác nhận.";
+
+        User patientUser = appointment.getPatient().getUser();
+        if (patientUser != null) {
+            String title = "Lịch khám " + appointment.getAppointmentCode() + " đã được đổi sang khung giờ mới";
+            String message = """
+                    Xin chào %s,
+
+                    Lịch khám của bạn đã được thay đổi thành công:
+                    - Mã lịch hẹn: %s
+                    - Thời gian cũ: %s ngày %s
+                    - Thời gian mới: %s ngày %s
+                    - Bác sĩ mới: %s (%s)
+                    - Phòng khám: %s
+                    - Người thực hiện: %s
+                    - Lý do đổi lịch: %s
+
+                    %s
+
+                    Trân trọng,
+                    Phòng khám Đa khoa CABS
+                    """.formatted(
+                    appointment.getPatient().getFullName(),
+                    appointment.getAppointmentCode(),
+                    oldTime,
+                    oldDate,
+                    newTime,
+                    newDate,
+                    newDoctorDisplay,
+                    appointment.getDoctor().getSpecialty().getName(),
+                    roomInfo,
+                    rescheduledByLabel,
+                    reasonLine,
+                    statusNote
+            );
+
+            NotificationEmailStatus emailStatus = sendEmailSafe(patientUser.getEmail(), title, message);
+            notificationRepository.save(Notification.builder()
+                    .user(patientUser)
+                    .appointment(appointment)
+                    .type(TYPE_APPOINTMENT_RESCHEDULED)
+                    .title(title)
+                    .message(message)
+                    .isRead(false)
+                    .emailStatus(emailStatus)
+                    .build());
+        }
+
+        User oldDoctorUser = oldDoctor != null ? oldDoctor.getUser() : null;
+        if (previousStatus == AppointmentStatus.CONFIRMED && oldDoctorUser != null) {
+            String doctorNoticeTitle = "Lịch khám " + appointment.getAppointmentCode() + " đã được đổi lịch";
+            String doctorNoticeMessage = """
+                    Lịch khám %s của bệnh nhân %s từ %s ngày %s đã được %s đổi sang %s ngày %s (Bác sĩ: %s).
+                    Lý do: %s
+                    """.formatted(
+                    appointment.getAppointmentCode(),
+                    appointment.getPatient().getFullName(),
+                    oldTime,
+                    oldDate,
+                    rescheduledByLabel,
+                    newTime,
+                    newDate,
+                    newDoctorDisplay,
+                    reasonLine
+            );
+            notificationRepository.save(Notification.builder()
+                    .user(oldDoctorUser)
+                    .appointment(appointment)
+                    .type(TYPE_APPOINTMENT_RESCHEDULED)
                     .title(doctorNoticeTitle)
                     .message(doctorNoticeMessage)
                     .isRead(false)

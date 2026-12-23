@@ -1,6 +1,7 @@
 package com.clinic.booking.repository;
 
 import com.clinic.booking.entity.TimeSlot;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -11,6 +12,9 @@ import java.util.List;
 import java.util.Optional;
 
 public interface TimeSlotRepository extends JpaRepository<TimeSlot, Long> {
+
+    @EntityGraph(attributePaths = {"doctor", "doctor.user", "doctor.specialty"})
+    Optional<TimeSlot> findWithDoctorDetailsById(Long id);
 
     List<TimeSlot> findByScheduleIdOrderByStartTimeAsc(Long scheduleId);
 

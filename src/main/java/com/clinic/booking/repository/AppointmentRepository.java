@@ -60,6 +60,25 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
             @Param("endTime") LocalTime endTime
     );
 
+    @Query("""
+            SELECT COUNT(a) > 0 FROM Appointment a
+            JOIN a.timeSlot ts
+            WHERE a.patient.id = :patientId
+              AND a.id <> :excludeAppointmentId
+              AND a.status IN :statuses
+              AND ts.slotDate = :slotDate
+              AND ts.startTime < :endTime
+              AND ts.endTime > :startTime
+            """)
+    boolean existsPatientTimeOverlapExcludingAppointment(
+            @Param("patientId") Long patientId,
+            @Param("excludeAppointmentId") Long excludeAppointmentId,
+            @Param("statuses") Collection<AppointmentStatus> statuses,
+            @Param("slotDate") LocalDate slotDate,
+            @Param("startTime") LocalTime startTime,
+            @Param("endTime") LocalTime endTime
+    );
+
     @EntityGraph(attributePaths = {"patient", "patient.user", "doctor", "doctor.user", "timeSlot"})
     @Query("""
             SELECT a FROM Appointment a

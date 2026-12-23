@@ -4,6 +4,7 @@ import com.clinic.booking.dto.PageResponse;
 import com.clinic.booking.dto.appointment.AppointmentResponse;
 import com.clinic.booking.dto.appointment.CancelAppointmentRequest;
 import com.clinic.booking.dto.appointment.CreateAppointmentRequest;
+import com.clinic.booking.dto.appointment.RescheduleAppointmentRequest;
 import com.clinic.booking.entity.Appointment;
 import com.clinic.booking.entity.AppointmentStatus;
 import com.clinic.booking.entity.Doctor;
@@ -369,6 +370,178 @@ public class AppointmentService {
         return toResponse(saved, actorRole, now);
     }
 
+    @Transactional
+    public AppointmentResponse rescheduleAppointment(
+            Long appointmentId,
+            RescheduleAppointmentRequest request,
+            Long actorUserId,
+            Role actorRole,
+            String clientIp
+    ) {
+        boolean isPatient = actorRole == Role.PATIENT;
+        boolean isReceptionist = actorRole == Role.RECEPTIONIST;
+        if (!isPatient && !isReceptionist) {
+            throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCESS_DENIED",
+                    "Chỉ Bệnh nhân hoặc Lễ tân mới được phép đổi lịch khám."
+            );
+        }
+
+        Appointment appointment = appointmentRepository.findWithDetailsById(appointmentId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy lịch khám với mã " + appointmentId
+                ));
+
+        if (isPatient) {
+            User ownerUser = appointment.getPatient() != null ? appointment.getPatient().getUser() : null;
+            if (ownerUser == null || !ownerUser.getId().equals(actorUserId)) {
+                throw new BusinessException(
+                        HttpStatus.FORBIDDEN,
+                        "ACCESS_DENIED",
+                        "Bạn không có quyền đổi lịch khám của bệnh nhân khác."
+                );
+            }
+        }
+
+        AppointmentStatus previousStatus = appointment.getStatus();
+        if (!CANCELLABLE_STATUSES.contains(previousStatus)) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_STATUS_TRANSITION",
+                    "Không thể đổi lịch khám đang ở trạng thái " + previousStatus + "."
+            );
+        }
+
+        TimeSlot oldSlot = appointment.getTimeSlot();
+        if (oldSlot.getId().equals(request.newTimeSlotId())) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "SAME_TIME_SLOT",
+                    "Khung giờ mới phải khác khung giờ hiện tại của lịch khám."
+            );
+        }
+
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        LocalDate today = now.toLocalDate();
+        LocalDateTime oldSlotStart = LocalDateTime.of(oldSlot.getSlotDate(), oldSlot.getStartTime());
+        LocalDateTime oldSlotEnd = LocalDateTime.of(oldSlot.getSlotDate(), oldSlot.getEndTime());
+
+        boolean exemptFromLimits = Boolean.TRUE.equals(appointment.getRequiresReschedule());
+        int currentRescheduleCount = appointment.getRescheduleCount() != null ? appointment.getRescheduleCount() : 0;
+
+        // BR-12 & A1: Kiểm tra giới hạn 2 lần và thời hạn trước 4 giờ đối với Bệnh nhân (miễn trừ nếu requires_reschedule = true)
+        if (isPatient && !exemptFromLimits) {
+            if (currentRescheduleCount >= MAX_RESCHEDULE_COUNT) {
+                throw new BusinessException(
+                        HttpStatus.BAD_REQUEST,
+                        "RESCHEDULE_LIMIT_EXCEEDED",
+                        "Đã đạt giới hạn đổi lịch tối đa 2 lần cho lịch hẹn này."
+                );
+            }
+            if (oldSlotStart.isBefore(now.plusHours(PATIENT_MIN_CANCEL_HOURS))) {
+                throw new BusinessException(
+                        HttpStatus.BAD_REQUEST,
+                        "RESCHEDULE_DEADLINE_EXCEEDED",
+                        "Chỉ có thể tự đổi lịch trước giờ khám tối thiểu 4 giờ. Vui lòng liên hệ lễ tân qua hotline phòng khám."
+                );
+            }
+        }
+
+        TimeSlot newSlot = timeSlotRepository.findWithDoctorDetailsById(request.newTimeSlotId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy khung giờ khám mới với mã " + request.newTimeSlotId()
+                ));
+
+        Doctor oldDoctor = appointment.getDoctor();
+        Doctor newDoctor = newSlot.getDoctor();
+        assertDoctorActive(newDoctor);
+
+        boolean sameDoctor = newDoctor.getId().equals(oldDoctor.getId());
+        if (isPatient && !sameDoctor
+                && !newDoctor.getSpecialty().getId().equals(oldDoctor.getSpecialty().getId())) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "DIFFERENT_SPECIALTY_NOT_ALLOWED",
+                    "Bệnh nhân chỉ có thể đổi sang bác sĩ khác trong cùng chuyên khoa."
+            );
+        }
+
+        LocalDateTime newSlotStart = LocalDateTime.of(newSlot.getSlotDate(), newSlot.getStartTime());
+        LocalDateTime newSlotEnd = LocalDateTime.of(newSlot.getSlotDate(), newSlot.getEndTime());
+
+        // BR-08: Thời gian khung giờ mới
+        validateBookingTimeWindow(newSlot, newSlotStart, newSlotEnd, now, today, isReceptionist);
+
+        // BR-09: Slot mới còn trống & bác sĩ mới không nghỉ phép
+        validateSlotAvailabilityAndDoctorLeave(newSlot, newDoctor, newSlotStart, newSlotEnd);
+
+        // BR-10: Bệnh nhân không bị trùng khung giờ với lịch hẹn khác (loại trừ chính lịch đang đổi)
+        boolean hasOverlap = appointmentRepository.existsPatientTimeOverlapExcludingAppointment(
+                appointment.getPatient().getId(),
+                appointment.getId(),
+                OVERLAP_CHECK_STATUSES,
+                newSlot.getSlotDate(),
+                newSlot.getStartTime(),
+                newSlot.getEndTime()
+        );
+        if (hasOverlap) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "PATIENT_TIME_CONFLICT",
+                    "Bệnh nhân đã có lịch khám khác trùng khung giờ này."
+            );
+        }
+
+        // BR-12 nguyên tử: GIỮ chỗ slot mới TRƯỚC rồi mới GIẢI PHÓNG slot cũ
+        reserveSlotWithOptimisticLock(newSlot);
+        releaseSlotWithOptimisticLock(oldSlot, oldSlotEnd, now);
+
+        appointment.setDoctor(newDoctor);
+        appointment.setTimeSlot(newSlot);
+        if (!exemptFromLimits) {
+            appointment.setRescheduleCount(currentRescheduleCount + 1);
+        }
+        appointment.setRequiresReschedule(Boolean.FALSE);
+        appointment.setReminder24hSent(Boolean.FALSE);
+        appointment.setReminder2hSent(Boolean.FALSE);
+
+        // BR-12: Đổi sang bác sĩ khác -> PENDING; cùng bác sĩ & đã xác nhận -> giữ CONFIRMED
+        if (previousStatus == AppointmentStatus.CONFIRMED && !sameDoctor) {
+            appointment.setStatus(AppointmentStatus.PENDING);
+            appointment.setConfirmedBy(null);
+            appointment.setConfirmedAt(null);
+        }
+
+        Appointment saved = appointmentRepository.saveAndFlush(appointment);
+
+        String normalizedReason = normalizeOptionalText(request.reason());
+        appointmentNotificationService.notifyAppointmentRescheduled(
+                saved, oldSlot, oldDoctor, previousStatus, actorRole, normalizedReason
+        );
+
+        User actorUser = userRepository.findById(actorUserId).orElse(null);
+        systemAuditService.record(
+                actorUser,
+                "APPOINTMENT_RESCHEDULED",
+                "Appointment",
+                String.valueOf(saved.getId()),
+                clientIp,
+                "code=" + saved.getAppointmentCode()
+                        + ", oldSlotId=" + oldSlot.getId()
+                        + ", newSlotId=" + newSlot.getId()
+                        + ", oldDoctorId=" + oldDoctor.getId()
+                        + ", newDoctorId=" + newDoctor.getId()
+                        + ", previousStatus=" + previousStatus
+                        + ", newStatus=" + saved.getStatus()
+                        + ", rescheduleCount=" + saved.getRescheduleCount()
+                        + ", exempt=" + exemptFromLimits
+                        + (normalizedReason != null ? ", reason=" + normalizedReason : "")
+        );
+
+        return toResponse(saved, actorRole, now);
+    }
+
     private void assertCanViewAppointment(Appointment appointment, Long actorUserId, Role actorRole) {
         if (actorRole == Role.RECEPTIONIST || actorRole == Role.ADMIN) {
             return;
@@ -566,6 +739,11 @@ public class AppointmentService {
                         "Không tìm thấy bác sĩ với mã " + doctorId
                 ));
 
+        assertDoctorActive(doctor);
+        return doctor;
+    }
+
+    private void assertDoctorActive(Doctor doctor) {
         boolean doctorActive = doctor.getStatus() == DoctorStatus.ACTIVE;
         boolean userActive = doctor.getUser() != null && doctor.getUser().getStatus() == UserStatus.ACTIVE;
         boolean specialtyActive = doctor.getSpecialty() != null && Boolean.TRUE.equals(doctor.getSpecialty().getIsActive());
@@ -577,7 +755,6 @@ public class AppointmentService {
                     "Bác sĩ hoặc chuyên khoa hiện không hoạt động, không thể đặt lịch."
             );
         }
-        return doctor;
     }
 
     private TimeSlot resolveSlotForDoctor(Long timeSlotId, Doctor doctor) {

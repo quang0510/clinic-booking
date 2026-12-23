@@ -4,6 +4,7 @@ import com.clinic.booking.dto.PageResponse;
 import com.clinic.booking.dto.appointment.AppointmentResponse;
 import com.clinic.booking.dto.appointment.CancelAppointmentRequest;
 import com.clinic.booking.dto.appointment.CreateAppointmentRequest;
+import com.clinic.booking.dto.appointment.RescheduleAppointmentRequest;
 import com.clinic.booking.entity.AppointmentStatus;
 import com.clinic.booking.security.ClinicUserDetails;
 import com.clinic.booking.service.AppointmentService;
@@ -111,6 +112,25 @@ public class AppointmentController {
             HttpServletRequest httpRequest
     ) {
         AppointmentResponse response = appointmentService.cancelAppointment(
+                id,
+                request,
+                currentUser.getId(),
+                currentUser.getRole(),
+                extractClientIp(httpRequest)
+        );
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/{id}/reschedule")
+    @PreAuthorize("hasAnyRole('PATIENT', 'RECEPTIONIST')")
+    @Operation(summary = "Đổi lịch khám nguyên tử: giữ slot mới trước rồi trả slot cũ, tối đa 2 lần (FR-BOK-04, BR-12)")
+    public ResponseEntity<AppointmentResponse> rescheduleAppointment(
+            @PathVariable Long id,
+            @Valid @RequestBody RescheduleAppointmentRequest request,
+            @AuthenticationPrincipal ClinicUserDetails currentUser,
+            HttpServletRequest httpRequest
+    ) {
+        AppointmentResponse response = appointmentService.rescheduleAppointment(
                 id,
                 request,
                 currentUser.getId(),
