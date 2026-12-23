@@ -1,7 +1,10 @@
 package com.clinic.booking.controller;
 
+import com.clinic.booking.dto.PageResponse;
 import com.clinic.booking.dto.appointment.AppointmentResponse;
+import com.clinic.booking.dto.appointment.CancelAppointmentRequest;
 import com.clinic.booking.dto.appointment.CreateAppointmentRequest;
+import com.clinic.booking.entity.AppointmentStatus;
 import com.clinic.booking.security.ClinicUserDetails;
 import com.clinic.booking.service.AppointmentService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -9,14 +12,21 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
 
 @RestController
 @RequestMapping("/api/v1/appointments")
@@ -41,6 +51,73 @@ public class AppointmentController {
                 extractClientIp(httpRequest)
         );
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @GetMapping
+    @PreAuthorize("hasAnyRole('PATIENT', 'DOCTOR', 'RECEPTIONIST', 'ADMIN')")
+    @Operation(summary = "Xem danh sách lịch khám có phân trang, tự động lọc theo vai trò chống IDOR (FR-BOK-02)")
+    public ResponseEntity<PageResponse<AppointmentResponse>> getAppointments(
+            @RequestParam(required = false) String tab,
+            @RequestParam(required = false) AppointmentStatus status,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) Long doctorId,
+            @RequestParam(required = false) Long patientId,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal ClinicUserDetails currentUser
+    ) {
+        PageResponse<AppointmentResponse> response = appointmentService.getAppointments(
+                currentUser.getId(),
+                currentUser.getRole(),
+                tab,
+                status,
+                date,
+                fromDate,
+                toDate,
+                doctorId,
+                patientId,
+                keyword,
+                page,
+                size
+        );
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('PATIENT', 'DOCTOR', 'RECEPTIONIST', 'ADMIN')")
+    @Operation(summary = "Xem chi tiết lịch khám có kiểm tra chống IDOR (FR-BOK-02, BR-18)")
+    public ResponseEntity<AppointmentResponse> getAppointmentDetail(
+            @PathVariable Long id,
+            @AuthenticationPrincipal ClinicUserDetails currentUser
+    ) {
+        AppointmentResponse response = appointmentService.getAppointmentDetail(
+                id,
+                currentUser.getId(),
+                currentUser.getRole()
+        );
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyRole('PATIENT', 'RECEPTIONIST')")
+    @Operation(summary = "Hủy lịch khám, giải phóng khung giờ và kiểm tra quy tắc trước 4 giờ (FR-BOK-03, BR-11, BR-14)")
+    public ResponseEntity<AppointmentResponse> cancelAppointment(
+            @PathVariable Long id,
+            @Valid @RequestBody CancelAppointmentRequest request,
+            @AuthenticationPrincipal ClinicUserDetails currentUser,
+            HttpServletRequest httpRequest
+    ) {
+        AppointmentResponse response = appointmentService.cancelAppointment(
+                id,
+                request,
+                currentUser.getId(),
+                currentUser.getRole(),
+                extractClientIp(httpRequest)
+        );
+        return ResponseEntity.ok(response);
     }
 
     private String extractClientIp(HttpServletRequest request) {

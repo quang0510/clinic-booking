@@ -21,7 +21,9 @@ public record AppointmentResponse(
         Long patientId,
         String patientCode,
         String patientName,
+        String patientPhone,
         Long doctorId,
+        String doctorTitle,
         String doctorName,
         Long specialtyId,
         String specialtyName,
@@ -32,15 +34,35 @@ public record AppointmentResponse(
         LocalTime startTime,
         LocalTime endTime,
         String symptoms,
+        Integer queueNumber,
         Integer rescheduleCount,
         Boolean requiresReschedule,
+        boolean canCancel,
+        boolean canReschedule,
+        String actionBlockedReason,
+        String cancelReason,
+        String rejectReason,
+        Long cancelledBy,
+        LocalDateTime cancelledAt,
         UUID aiSessionId,
         Long confirmedBy,
         LocalDateTime confirmedAt,
-        LocalDateTime createdAt
+        LocalDateTime checkedInAt,
+        LocalDateTime completedAt,
+        LocalDateTime createdAt,
+        LocalDateTime updatedAt
 ) {
 
     public static AppointmentResponse from(Appointment appointment) {
+        return from(appointment, false, false, null);
+    }
+
+    public static AppointmentResponse from(
+            Appointment appointment,
+            boolean canCancel,
+            boolean canReschedule,
+            String actionBlockedReason
+    ) {
         Patient patient = appointment.getPatient();
         Doctor doctor = appointment.getDoctor();
         TimeSlot slot = appointment.getTimeSlot();
@@ -56,7 +78,9 @@ public record AppointmentResponse(
                 patient.getId(),
                 patient.getPatientCode(),
                 patient.getFullName(),
+                patient.getPhone(),
                 doctor.getId(),
+                title.isEmpty() ? null : title,
                 doctorDisplayName,
                 doctor.getSpecialty().getId(),
                 doctor.getSpecialty().getName(),
@@ -67,12 +91,23 @@ public record AppointmentResponse(
                 slot.getStartTime(),
                 slot.getEndTime(),
                 appointment.getSymptoms(),
+                appointment.getQueueNumber(),
                 appointment.getRescheduleCount(),
                 appointment.getRequiresReschedule(),
+                canCancel,
+                canReschedule,
+                actionBlockedReason,
+                appointment.getCancelReason(),
+                appointment.getRejectReason(),
+                appointment.getCancelledBy() != null ? appointment.getCancelledBy().getId() : null,
+                appointment.getCancelledAt(),
                 appointment.getAiSessionId(),
                 appointment.getConfirmedBy() != null ? appointment.getConfirmedBy().getId() : null,
                 appointment.getConfirmedAt(),
-                appointment.getCreatedAt()
+                appointment.getCheckedInAt(),
+                appointment.getCompletedAt(),
+                appointment.getCreatedAt(),
+                appointment.getUpdatedAt()
         );
     }
 }

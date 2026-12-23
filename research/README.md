@@ -17,3 +17,4 @@ Thư mục này lưu lại nhật ký các công việc (task) mà bạn yêu c�
 - [2026-12-15.md](./2026-12-15.md) — Hoàn thành Task T38 (Màn hình Bác sĩ SCR-08 Lịch khám ngày & Đăng ký lịch nghỉ; SCR-09 Thẻ Tóm tắt bệnh án AI cảnh báo dị ứng, Form EMR, Kê đơn thuốc động, Khóa 24h Addendum & In đơn thuốc — 39/39 test PASS).
 - [2026-12-20.md](./2026-12-20.md) — Hoàn thành Task T39, T40, OAuth2 Google/Facebook và các Task Backend T09–T15 (169/169 test PASS).
 - [2026-12-21.md](./2026-12-21.md) — Hoàn thành Task T16 (Unit & Integration Test cho PAT, DOC, SCH và bác sĩ nghỉ đột xuất — TC-03..TC-06, 184/184 test PASS).
+- [2026-12-23.md](./2026-12-23.md) — Hoàn thành Task T18 (API Xem danh sách/chi tiết lịch khám chống IDOR & Hủy lịch chặn < 4h — FR-BOK-02..03, BR-11, 223/223 test PASS).

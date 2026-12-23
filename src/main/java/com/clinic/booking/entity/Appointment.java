@@ -80,6 +80,9 @@ public class Appointment {
     @JoinColumn(name = "cancelled_by")
     private User cancelledBy;
 
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "confirmed_by")
     private User confirmedBy;
