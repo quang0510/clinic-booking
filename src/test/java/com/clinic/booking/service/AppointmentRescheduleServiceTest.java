@@ -107,6 +107,7 @@ class AppointmentRescheduleServiceTest {
                 userRepository,
                 appointmentNotificationService,
                 systemAuditService,
+                new AppointmentStateMachine(),
                 fixedClock
         );
 

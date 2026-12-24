@@ -100,6 +100,7 @@ class AppointmentServiceTest {
                 userRepository,
                 appointmentNotificationService,
                 systemAuditService,
+                new AppointmentStateMachine(),
                 fixedClock
         );
 

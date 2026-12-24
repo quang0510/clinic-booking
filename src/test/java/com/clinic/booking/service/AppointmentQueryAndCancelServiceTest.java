@@ -105,6 +105,7 @@ class AppointmentQueryAndCancelServiceTest {
                 userRepository,
                 appointmentNotificationService,
                 systemAuditService,
+                new AppointmentStateMachine(),
                 fixedClock
         );
 

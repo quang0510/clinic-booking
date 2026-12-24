@@ -26,6 +26,7 @@ public class AppointmentNotificationService {
 
     public static final String TYPE_APPOINTMENT_CREATED = "APPOINTMENT_CREATED";
     public static final String TYPE_APPOINTMENT_CONFIRMED = "APPOINTMENT_CONFIRMED";
+    public static final String TYPE_APPOINTMENT_REJECTED = "APPOINTMENT_REJECTED";
     public static final String TYPE_APPOINTMENT_CANCELLED = "APPOINTMENT_CANCELLED";
     public static final String TYPE_APPOINTMENT_RESCHEDULED = "APPOINTMENT_RESCHEDULED";
 
@@ -308,6 +309,122 @@ public class AppointmentNotificationService {
                     .emailStatus(NotificationEmailStatus.SKIPPED)
                     .build());
         }
+    }
+
+    /**
+     * Gửi thông báo xác nhận lịch khám (FR-APT-01, FR-NOT-01):
+     * Gửi In-app & Email xác nhận cho Bệnh nhân (bỏ qua an toàn nếu khách walk-in chưa có tài khoản).
+     */
+    public void notifyAppointmentConfirmed(Appointment appointment) {
+        if (appointment == null || appointment.getPatient() == null || appointment.getTimeSlot() == null) {
+            return;
+        }
+        User patientUser = appointment.getPatient().getUser();
+        if (patientUser == null) {
+            return;
+        }
+
+        TimeSlot slot = appointment.getTimeSlot();
+        String slotDate = slot.getSlotDate().format(DATE_FMT);
+        String slotTime = slot.getStartTime().format(TIME_FMT) + " - " + slot.getEndTime().format(TIME_FMT);
+        String doctorTitle = appointment.getDoctor().getTitle() != null ? appointment.getDoctor().getTitle().trim() : "";
+        String doctorFullName = appointment.getDoctor().getUser().getFullName();
+        String doctorDisplay = doctorTitle.isEmpty() ? doctorFullName : doctorTitle + " " + doctorFullName;
+        String roomInfo = appointment.getDoctor().getRoomNumber() != null && !appointment.getDoctor().getRoomNumber().isBlank()
+                ? appointment.getDoctor().getRoomNumber()
+                : "Đang cập nhật";
+
+        String title = "Lịch khám " + appointment.getAppointmentCode() + " đã được xác nhận";
+        String message = """
+                Xin chào %s,
+
+                Lịch khám của bạn đã được phòng khám xác nhận:
+                - Mã lịch hẹn: %s
+                - Bác sĩ: %s (%s)
+                - Phòng khám: %s
+                - Thời gian: %s ngày %s
+
+                Vui lòng đến phòng khám trước giờ hẹn 15 phút và xuất trình mã lịch hẹn tại quầy lễ tân để làm thủ tục check-in.
+
+                Trân trọng,
+                Phòng khám Đa khoa CABS
+                """.formatted(
+                appointment.getPatient().getFullName(),
+                appointment.getAppointmentCode(),
+                doctorDisplay,
+                appointment.getDoctor().getSpecialty().getName(),
+                roomInfo,
+                slotTime,
+                slotDate
+        );
+
+        NotificationEmailStatus emailStatus = sendEmailSafe(patientUser.getEmail(), title, message);
+        notificationRepository.save(Notification.builder()
+                .user(patientUser)
+                .appointment(appointment)
+                .type(TYPE_APPOINTMENT_CONFIRMED)
+                .title(title)
+                .message(message)
+                .isRead(false)
+                .emailStatus(emailStatus)
+                .build());
+    }
+
+    /**
+     * Gửi thông báo từ chối lịch khám kèm lý do (FR-APT-01 A1, FR-NOT-01):
+     * Gửi In-app & Email cho Bệnh nhân (bỏ qua an toàn nếu khách walk-in chưa có tài khoản).
+     */
+    public void notifyAppointmentRejected(Appointment appointment) {
+        if (appointment == null || appointment.getPatient() == null || appointment.getTimeSlot() == null) {
+            return;
+        }
+        User patientUser = appointment.getPatient().getUser();
+        if (patientUser == null) {
+            return;
+        }
+
+        TimeSlot slot = appointment.getTimeSlot();
+        String slotDate = slot.getSlotDate().format(DATE_FMT);
+        String slotTime = slot.getStartTime().format(TIME_FMT) + " - " + slot.getEndTime().format(TIME_FMT);
+        String doctorTitle = appointment.getDoctor().getTitle() != null ? appointment.getDoctor().getTitle().trim() : "";
+        String doctorFullName = appointment.getDoctor().getUser().getFullName();
+        String doctorDisplay = doctorTitle.isEmpty() ? doctorFullName : doctorTitle + " " + doctorFullName;
+        String reason = appointment.getRejectReason() != null ? appointment.getRejectReason() : "Không nêu lý do";
+
+        String title = "Lịch khám " + appointment.getAppointmentCode() + " không được xác nhận";
+        String message = """
+                Xin chào %s,
+
+                Rất tiếc, yêu cầu đặt lịch khám của bạn đã bị từ chối:
+                - Mã lịch hẹn: %s
+                - Bác sĩ: %s (%s)
+                - Thời gian: %s ngày %s
+                - Lý do từ chối: %s
+
+                Bạn vui lòng đặt lại lịch khám khác phù hợp hoặc liên hệ quầy lễ tân để được hỗ trợ.
+
+                Trân trọng,
+                Phòng khám Đa khoa CABS
+                """.formatted(
+                appointment.getPatient().getFullName(),
+                appointment.getAppointmentCode(),
+                doctorDisplay,
+                appointment.getDoctor().getSpecialty().getName(),
+                slotTime,
+                slotDate,
+                reason
+        );
+
+        NotificationEmailStatus emailStatus = sendEmailSafe(patientUser.getEmail(), title, message);
+        notificationRepository.save(Notification.builder()
+                .user(patientUser)
+                .appointment(appointment)
+                .type(TYPE_APPOINTMENT_REJECTED)
+                .title(title)
+                .message(message)
+                .isRead(false)
+                .emailStatus(emailStatus)
+                .build());
     }
 
     private NotificationEmailStatus sendEmailSafe(String toEmail, String subject, String text) {

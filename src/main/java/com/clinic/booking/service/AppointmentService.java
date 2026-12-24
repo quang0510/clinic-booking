@@ -4,6 +4,7 @@ import com.clinic.booking.dto.PageResponse;
 import com.clinic.booking.dto.appointment.AppointmentResponse;
 import com.clinic.booking.dto.appointment.CancelAppointmentRequest;
 import com.clinic.booking.dto.appointment.CreateAppointmentRequest;
+import com.clinic.booking.dto.appointment.RejectAppointmentRequest;
 import com.clinic.booking.dto.appointment.RescheduleAppointmentRequest;
 import com.clinic.booking.entity.Appointment;
 import com.clinic.booking.entity.AppointmentStatus;
@@ -97,6 +98,7 @@ public class AppointmentService {
     private final UserRepository userRepository;
     private final AppointmentNotificationService appointmentNotificationService;
     private final SystemAuditService systemAuditService;
+    private final AppointmentStateMachine appointmentStateMachine;
     private final Clock clinicClock;
 
     @Transactional
@@ -319,13 +321,7 @@ public class AppointmentService {
         }
 
         AppointmentStatus previousStatus = appointment.getStatus();
-        if (!CANCELLABLE_STATUSES.contains(previousStatus)) {
-            throw new BusinessException(
-                    HttpStatus.BAD_REQUEST,
-                    "INVALID_STATUS_TRANSITION",
-                    "Không thể hủy lịch khám đang ở trạng thái " + previousStatus + "."
-            );
-        }
+        appointmentStateMachine.validateTransition(previousStatus, AppointmentStatus.CANCELLED);
 
         LocalDateTime now = LocalDateTime.now(clinicClock);
         TimeSlot slot = appointment.getTimeSlot();
@@ -540,6 +536,120 @@ public class AppointmentService {
         );
 
         return toResponse(saved, actorRole, now);
+    }
+
+    @Transactional
+    public AppointmentResponse confirmAppointment(
+            Long appointmentId,
+            Long actorUserId,
+            Role actorRole,
+            String clientIp
+    ) {
+        assertCanManagePendingQueue(actorRole, "xác nhận");
+
+        Appointment appointment = appointmentRepository.findWithDetailsById(appointmentId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy lịch khám với mã " + appointmentId
+                ));
+
+        AppointmentStatus previousStatus = appointment.getStatus();
+        appointmentStateMachine.validateTransitionOrConflict(previousStatus, AppointmentStatus.CONFIRMED);
+
+        TimeSlot slot = appointment.getTimeSlot();
+        if (slot.getStatus() == TimeSlotStatus.BLOCKED) {
+            throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "SLOT_BLOCKED",
+                    "Khung giờ của lịch khám này đã bị khóa do bác sĩ nghỉ, không thể xác nhận."
+            );
+        }
+
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        User actorUser = userRepository.findById(actorUserId).orElse(null);
+
+        appointment.setStatus(AppointmentStatus.CONFIRMED);
+        appointment.setConfirmedBy(actorUser);
+        appointment.setConfirmedAt(now);
+        appointment.setRejectReason(null);
+
+        Appointment saved = appointmentRepository.saveAndFlush(appointment);
+
+        appointmentNotificationService.notifyAppointmentConfirmed(saved);
+
+        systemAuditService.record(
+                actorUser,
+                "APPOINTMENT_CONFIRMED",
+                "Appointment",
+                String.valueOf(saved.getId()),
+                clientIp,
+                "code=" + saved.getAppointmentCode()
+                        + ", previousStatus=" + previousStatus
+                        + ", actorRole=" + actorRole
+                        + ", timeSlotId=" + slot.getId()
+        );
+
+        return toResponse(saved, actorRole, now);
+    }
+
+    @Transactional
+    public AppointmentResponse rejectAppointment(
+            Long appointmentId,
+            RejectAppointmentRequest request,
+            Long actorUserId,
+            Role actorRole,
+            String clientIp
+    ) {
+        assertCanManagePendingQueue(actorRole, "từ chối");
+
+        Appointment appointment = appointmentRepository.findWithDetailsById(appointmentId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy lịch khám với mã " + appointmentId
+                ));
+
+        AppointmentStatus previousStatus = appointment.getStatus();
+        appointmentStateMachine.validateTransitionOrConflict(previousStatus, AppointmentStatus.REJECTED);
+
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        TimeSlot slot = appointment.getTimeSlot();
+        LocalDateTime slotEnd = LocalDateTime.of(slot.getSlotDate(), slot.getEndTime());
+
+        releaseSlotWithOptimisticLock(slot, slotEnd, now);
+
+        User actorUser = userRepository.findById(actorUserId).orElse(null);
+        String trimmedReason = request.rejectReason().trim();
+
+        appointment.setStatus(AppointmentStatus.REJECTED);
+        appointment.setRejectReason(trimmedReason);
+        appointment.setRequiresReschedule(Boolean.FALSE);
+
+        Appointment saved = appointmentRepository.saveAndFlush(appointment);
+
+        appointmentNotificationService.notifyAppointmentRejected(saved);
+
+        systemAuditService.record(
+                actorUser,
+                "APPOINTMENT_REJECTED",
+                "Appointment",
+                String.valueOf(saved.getId()),
+                clientIp,
+                "code=" + saved.getAppointmentCode()
+                        + ", previousStatus=" + previousStatus
+                        + ", actorRole=" + actorRole
+                        + ", timeSlotId=" + slot.getId()
+                        + ", rejectReason=" + trimmedReason
+        );
+
+        return toResponse(saved, actorRole, now);
+    }
+
+    private void assertCanManagePendingQueue(Role actorRole, String actionLabel) {
+        if (actorRole != Role.RECEPTIONIST && actorRole != Role.ADMIN) {
+            throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCESS_DENIED",
+                    "Chỉ Lễ tân hoặc Quản trị viên mới được phép " + actionLabel + " lịch khám."
+            );
+        }
     }
 
     private void assertCanViewAppointment(Appointment appointment, Long actorUserId, Role actorRole) {

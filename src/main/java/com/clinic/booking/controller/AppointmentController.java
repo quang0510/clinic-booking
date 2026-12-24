@@ -4,6 +4,7 @@ import com.clinic.booking.dto.PageResponse;
 import com.clinic.booking.dto.appointment.AppointmentResponse;
 import com.clinic.booking.dto.appointment.CancelAppointmentRequest;
 import com.clinic.booking.dto.appointment.CreateAppointmentRequest;
+import com.clinic.booking.dto.appointment.RejectAppointmentRequest;
 import com.clinic.booking.dto.appointment.RescheduleAppointmentRequest;
 import com.clinic.booking.entity.AppointmentStatus;
 import com.clinic.booking.security.ClinicUserDetails;
@@ -32,7 +33,7 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/v1/appointments")
 @RequiredArgsConstructor
-@Tag(name = "Appointments", description = "Đặt lịch khám mới và quản lý lịch hẹn (FR-BOK-01..04)")
+@Tag(name = "Appointments", description = "Đặt lịch khám mới, điều phối và quản lý vòng đời lịch hẹn (FR-BOK-01..04, FR-APT-01)")
 public class AppointmentController {
 
     private final AppointmentService appointmentService;
@@ -131,6 +132,42 @@ public class AppointmentController {
             HttpServletRequest httpRequest
     ) {
         AppointmentResponse response = appointmentService.rescheduleAppointment(
+                id,
+                request,
+                currentUser.getId(),
+                currentUser.getRole(),
+                extractClientIp(httpRequest)
+        );
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/{id}/confirm")
+    @PreAuthorize("hasAnyRole('RECEPTIONIST', 'ADMIN')")
+    @Operation(summary = "Xác nhận lịch khám chờ duyệt PENDING -> CONFIRMED (FR-APT-01, BR-14)")
+    public ResponseEntity<AppointmentResponse> confirmAppointment(
+            @PathVariable Long id,
+            @AuthenticationPrincipal ClinicUserDetails currentUser,
+            HttpServletRequest httpRequest
+    ) {
+        AppointmentResponse response = appointmentService.confirmAppointment(
+                id,
+                currentUser.getId(),
+                currentUser.getRole(),
+                extractClientIp(httpRequest)
+        );
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/{id}/reject")
+    @PreAuthorize("hasAnyRole('RECEPTIONIST', 'ADMIN')")
+    @Operation(summary = "Từ chối lịch khám chờ duyệt PENDING -> REJECTED kèm lý do và giải phóng slot (FR-APT-01, BR-14)")
+    public ResponseEntity<AppointmentResponse> rejectAppointment(
+            @PathVariable Long id,
+            @Valid @RequestBody RejectAppointmentRequest request,
+            @AuthenticationPrincipal ClinicUserDetails currentUser,
+            HttpServletRequest httpRequest
+    ) {
+        AppointmentResponse response = appointmentService.rejectAppointment(
                 id,
                 request,
                 currentUser.getId(),
