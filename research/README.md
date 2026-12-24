@@ -18,4 +18,4 @@ Thư mục này lưu lại nhật ký các công việc (task) mà bạn yêu c�
 - [2026-12-20.md](./2026-12-20.md) — Hoàn thành Task T39, T40, OAuth2 Google/Facebook và các Task Backend T09–T15 (169/169 test PASS).
 - [2026-12-21.md](./2026-12-21.md) — Hoàn thành Task T16 (Unit & Integration Test cho PAT, DOC, SCH và bác sĩ nghỉ đột xuất — TC-03..TC-06, 184/184 test PASS).
 - [2026-12-23.md](./2026-12-23.md) — Hoàn thành Task T18 & T19 (API Xem danh sách/chi tiết lịch khám chống IDOR, Hủy lịch chặn < 4h & Đổi lịch nguyên tử — FR-BOK-02..04, BR-11..12, 241/241 test PASS).
-- [2026-12-24.md](./2026-12-24.md) — Hoàn thành Task T20 (State Machine vòng đời lịch khám BR-14 & API Lễ tân/Admin Xác nhận/Từ chối lịch PENDING — FR-APT-01, 276/276 test PASS).
+- [2026-12-24.md](./2026-12-24.md) — Hoàn thành Task T20 (State Machine `BR-14` & Xác nhận/Từ chối lịch `FR-APT-01`), T21 (Check-in cấp số thứ tự, Hoàn thành khám & No-show thủ công/tự động `FR-APT-02..03`), T22 (Tạo/cập nhật Hồ sơ bệnh án EMR, Đơn thuốc & khóa sửa sau 24 giờ `FR-EMR-01`, `BR-17` — 315/315 test PASS).
