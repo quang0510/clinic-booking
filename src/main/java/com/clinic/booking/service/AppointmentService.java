@@ -3,7 +3,10 @@ package com.clinic.booking.service;
 import com.clinic.booking.dto.PageResponse;
 import com.clinic.booking.dto.appointment.AppointmentResponse;
 import com.clinic.booking.dto.appointment.CancelAppointmentRequest;
+import com.clinic.booking.dto.appointment.CheckInAppointmentRequest;
+import com.clinic.booking.dto.appointment.CompleteAppointmentRequest;
 import com.clinic.booking.dto.appointment.CreateAppointmentRequest;
+import com.clinic.booking.dto.appointment.MarkNoShowRequest;
 import com.clinic.booking.dto.appointment.RejectAppointmentRequest;
 import com.clinic.booking.dto.appointment.RescheduleAppointmentRequest;
 import com.clinic.booking.entity.Appointment;
@@ -22,6 +25,7 @@ import com.clinic.booking.exception.ResourceNotFoundException;
 import com.clinic.booking.repository.AppointmentRepository;
 import com.clinic.booking.repository.DoctorLeaveRepository;
 import com.clinic.booking.repository.DoctorRepository;
+import com.clinic.booking.repository.MedicalRecordRepository;
 import com.clinic.booking.repository.PatientRepository;
 import com.clinic.booking.repository.TimeSlotRepository;
 import com.clinic.booking.repository.UserRepository;
@@ -60,6 +64,11 @@ public class AppointmentService {
     public static final int PATIENT_MIN_CANCEL_HOURS = 4;
     public static final int MAX_RESCHEDULE_COUNT = 2;
     public static final int MAX_PAGE_SIZE = 100;
+    public static final int CHECK_IN_EARLY_WINDOW_MINUTES = 60;
+    public static final int CHECK_IN_GRACE_MINUTES = 15;
+    public static final int CHECK_IN_LATE_OVERRIDE_MAX_MINUTES = 30;
+    public static final int NO_SHOW_MANUAL_DELAY_MINUTES = 15;
+    public static final int NO_SHOW_AUTO_DELAY_MINUTES = 30;
 
     private static final Set<AppointmentStatus> ACTIVE_LIMIT_STATUSES = Set.of(
             AppointmentStatus.PENDING,
@@ -89,6 +98,7 @@ public class AppointmentService {
     private static final DateTimeFormatter CODE_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final Object CODE_GENERATION_LOCK = new Object();
+    private static final Object QUEUE_NUMBER_LOCK = new Object();
 
     private final AppointmentRepository appointmentRepository;
     private final PatientRepository patientRepository;
@@ -96,6 +106,7 @@ public class AppointmentService {
     private final TimeSlotRepository timeSlotRepository;
     private final DoctorLeaveRepository doctorLeaveRepository;
     private final UserRepository userRepository;
+    private final MedicalRecordRepository medicalRecordRepository;
     private final AppointmentNotificationService appointmentNotificationService;
     private final SystemAuditService systemAuditService;
     private final AppointmentStateMachine appointmentStateMachine;
@@ -640,6 +651,293 @@ public class AppointmentService {
         );
 
         return toResponse(saved, actorRole, now);
+    }
+
+    @Transactional
+    public AppointmentResponse checkInAppointment(
+            Long appointmentId,
+            CheckInAppointmentRequest request,
+            Long actorUserId,
+            Role actorRole,
+            String clientIp
+    ) {
+        if (actorRole != Role.RECEPTIONIST) {
+            throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCESS_DENIED",
+                    "Chỉ Lễ tân mới được phép thực hiện check-in cho bệnh nhân."
+            );
+        }
+
+        Appointment appointment = appointmentRepository.findWithDetailsById(appointmentId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy lịch khám với mã " + appointmentId
+                ));
+
+        AppointmentStatus previousStatus = appointment.getStatus();
+        appointmentStateMachine.validateTransition(previousStatus, AppointmentStatus.CHECKED_IN);
+
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        TimeSlot slot = appointment.getTimeSlot();
+        LocalDate slotDate = slot.getSlotDate();
+        LocalDateTime slotStart = LocalDateTime.of(slotDate, slot.getStartTime());
+
+        boolean lateOverride = request != null && Boolean.TRUE.equals(request.lateOverride());
+        String note = request != null ? normalizeOptionalText(request.note()) : null;
+
+        // BR-15: Đúng ngày khám, từ 60 phút trước đến 15 phút sau (mở rộng 16–30 phút khi lateOverride=true)
+        if (!slotDate.equals(now.toLocalDate())) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "CHECK_IN_WRONG_DATE",
+                    "Chỉ được phép check-in cho lịch khám vào đúng ngày khám (" + slotDate + ")."
+            );
+        }
+
+        LocalDateTime earliestCheckIn = slotStart.minusMinutes(CHECK_IN_EARLY_WINDOW_MINUTES);
+        if (now.isBefore(earliestCheckIn)) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "CHECK_IN_TOO_EARLY",
+                    "Chưa đến thời gian check-in. Chỉ cho phép check-in từ 60 phút trước giờ bắt đầu khung giờ khám."
+            );
+        }
+
+        LocalDateTime graceDeadline = slotStart.plusMinutes(CHECK_IN_GRACE_MINUTES);
+        LocalDateTime lateOverrideDeadline = slotStart.plusMinutes(CHECK_IN_LATE_OVERRIDE_MAX_MINUTES);
+        if (now.isAfter(lateOverrideDeadline)) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "CHECK_IN_TOO_LATE",
+                    "Đã quá thời hạn check-in (quá 30 phút sau giờ bắt đầu khung giờ khám)."
+            );
+        }
+
+        boolean isLateCheckIn = now.isAfter(graceDeadline);
+        if (isLateCheckIn && !lateOverride) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "CHECK_IN_LATE_CONFIRMATION_REQUIRED",
+                    "Bệnh nhân đến trễ so với khung giờ (16–30 phút). Vui lòng xác nhận check-in trễ (lateOverride=true) nếu bác sĩ đồng ý."
+            );
+        }
+
+        int nextQueueNumber = allocateQueueNumber(appointment.getDoctor().getId(), slot);
+
+        appointment.setStatus(AppointmentStatus.CHECKED_IN);
+        appointment.setCheckedInAt(now);
+        appointment.setQueueNumber(nextQueueNumber);
+
+        Appointment saved = appointmentRepository.saveAndFlush(appointment);
+
+        appointmentNotificationService.notifyAppointmentCheckedIn(saved, isLateCheckIn);
+
+        User actorUser = userRepository.findById(actorUserId).orElse(null);
+        systemAuditService.record(
+                actorUser,
+                "APPOINTMENT_CHECKED_IN",
+                "Appointment",
+                String.valueOf(saved.getId()),
+                clientIp,
+                "code=" + saved.getAppointmentCode()
+                        + ", previousStatus=" + previousStatus
+                        + ", queueNumber=" + nextQueueNumber
+                        + ", lateOverride=" + isLateCheckIn
+                        + (note != null ? ", note=" + note : "")
+        );
+
+        return toResponse(saved, actorRole, now);
+    }
+
+    @Transactional
+    public AppointmentResponse completeAppointment(
+            Long appointmentId,
+            CompleteAppointmentRequest request,
+            Long actorUserId,
+            Role actorRole,
+            String clientIp
+    ) {
+        if (actorRole != Role.DOCTOR) {
+            throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCESS_DENIED",
+                    "Chỉ Bác sĩ mới được phép hoàn thành buổi khám."
+            );
+        }
+
+        Appointment appointment = appointmentRepository.findWithDetailsById(appointmentId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy lịch khám với mã " + appointmentId
+                ));
+
+        User assignedDoctorUser = appointment.getDoctor() != null ? appointment.getDoctor().getUser() : null;
+        if (assignedDoctorUser == null || !assignedDoctorUser.getId().equals(actorUserId)) {
+            throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCESS_DENIED",
+                    "Bạn chỉ được hoàn thành buổi khám được phân công cho mình."
+            );
+        }
+
+        AppointmentStatus previousStatus = appointment.getStatus();
+        appointmentStateMachine.validateTransition(previousStatus, AppointmentStatus.COMPLETED);
+
+        // FR-APT-03 E1: Phải lưu hồ sơ bệnh án có chẩn đoán trước khi hoàn thành buổi khám
+        if (!medicalRecordRepository.existsCompletedDiagnosisByAppointmentId(appointment.getId())) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "MEDICAL_RECORD_REQUIRED",
+                    "Vui lòng tạo và lưu hồ sơ bệnh án (có chẩn đoán) trước khi hoàn thành buổi khám."
+            );
+        }
+
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        String note = request != null ? normalizeOptionalText(request.note()) : null;
+
+        appointment.setStatus(AppointmentStatus.COMPLETED);
+        appointment.setCompletedAt(now);
+        appointment.setRequiresReschedule(Boolean.FALSE);
+
+        Appointment saved = appointmentRepository.saveAndFlush(appointment);
+
+        appointmentNotificationService.notifyAppointmentCompleted(saved);
+
+        User actorUser = userRepository.findById(actorUserId).orElse(null);
+        systemAuditService.record(
+                actorUser,
+                "APPOINTMENT_COMPLETED",
+                "Appointment",
+                String.valueOf(saved.getId()),
+                clientIp,
+                "code=" + saved.getAppointmentCode()
+                        + ", previousStatus=" + previousStatus
+                        + (note != null ? ", note=" + note : "")
+        );
+
+        return toResponse(saved, actorRole, now);
+    }
+
+    @Transactional
+    public AppointmentResponse markNoShow(
+            Long appointmentId,
+            MarkNoShowRequest request,
+            Long actorUserId,
+            Role actorRole,
+            String clientIp
+    ) {
+        if (actorRole != Role.RECEPTIONIST) {
+            throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCESS_DENIED",
+                    "Chỉ Lễ tân mới được phép đánh dấu bệnh nhân vắng mặt (NO_SHOW)."
+            );
+        }
+
+        Appointment appointment = appointmentRepository.findWithDetailsById(appointmentId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy lịch khám với mã " + appointmentId
+                ));
+
+        AppointmentStatus previousStatus = appointment.getStatus();
+        appointmentStateMachine.validateTransition(previousStatus, AppointmentStatus.NO_SHOW);
+
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        TimeSlot slot = appointment.getTimeSlot();
+        LocalDateTime slotStart = LocalDateTime.of(slot.getSlotDate(), slot.getStartTime());
+
+        // BR-16 & FR-APT-03 E2: Chỉ đánh dấu NO_SHOW khi đã quá 15 phút kể từ giờ bắt đầu slot
+        if (now.isBefore(slotStart.plusMinutes(NO_SHOW_MANUAL_DELAY_MINUTES))) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "NO_SHOW_TOO_EARLY",
+                    "Chỉ có thể đánh dấu vắng mặt (NO_SHOW) sau khi quá 15 phút kể từ giờ bắt đầu khung giờ khám."
+            );
+        }
+
+        String note = request != null ? normalizeOptionalText(request.note()) : null;
+
+        appointment.setStatus(AppointmentStatus.NO_SHOW);
+        appointment.setRequiresReschedule(Boolean.FALSE);
+
+        Appointment saved = appointmentRepository.saveAndFlush(appointment);
+
+        appointmentNotificationService.notifyAppointmentNoShow(saved, false);
+
+        User actorUser = userRepository.findById(actorUserId).orElse(null);
+        systemAuditService.record(
+                actorUser,
+                "APPOINTMENT_NO_SHOW",
+                "Appointment",
+                String.valueOf(saved.getId()),
+                clientIp,
+                "code=" + saved.getAppointmentCode()
+                        + ", previousStatus=" + previousStatus
+                        + ", mode=MANUAL"
+                        + (note != null ? ", note=" + note : "")
+        );
+
+        return toResponse(saved, actorRole, now);
+    }
+
+    /**
+     * Tác vụ nền tự động đánh dấu NO_SHOW cho các lịch CONFIRMED quá 30 phút sau giờ bắt đầu slot (FR-APT-03 A2, BR-16).
+     */
+    @Transactional
+    public int autoMarkNoShowAppointments() {
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        LocalDateTime cutoff = now.minusMinutes(NO_SHOW_AUTO_DELAY_MINUTES);
+
+        List<Appointment> overdueAppointments = appointmentRepository.findOverdueAppointmentsForAutoNoShow(
+                AppointmentStatus.CONFIRMED,
+                cutoff.toLocalDate(),
+                cutoff.toLocalTime()
+        );
+
+        int markedCount = 0;
+        for (Appointment appointment : overdueAppointments) {
+            if (!appointmentStateMachine.canTransition(appointment.getStatus(), AppointmentStatus.NO_SHOW)) {
+                continue;
+            }
+            AppointmentStatus previousStatus = appointment.getStatus();
+            appointment.setStatus(AppointmentStatus.NO_SHOW);
+            appointment.setRequiresReschedule(Boolean.FALSE);
+            Appointment saved = appointmentRepository.saveAndFlush(appointment);
+
+            appointmentNotificationService.notifyAppointmentNoShow(saved, true);
+            systemAuditService.record(
+                    null,
+                    "APPOINTMENT_AUTO_NO_SHOW",
+                    "Appointment",
+                    String.valueOf(saved.getId()),
+                    "SYSTEM",
+                    "code=" + saved.getAppointmentCode()
+                            + ", previousStatus=" + previousStatus
+                            + ", mode=AUTO"
+                            + ", cutoff=" + cutoff
+            );
+            markedCount++;
+        }
+
+        return markedCount;
+    }
+
+    private int allocateQueueNumber(Long doctorId, TimeSlot slot) {
+        synchronized (QUEUE_NUMBER_LOCK) {
+            Integer currentMax;
+            if (slot.getSchedule() != null && slot.getSchedule().getId() != null) {
+                currentMax = appointmentRepository.findMaxQueueNumberByDoctorAndScheduleAndDate(
+                        doctorId,
+                        slot.getSchedule().getId(),
+                        slot.getSlotDate()
+                );
+            } else {
+                currentMax = appointmentRepository.findMaxQueueNumberByDoctorAndDate(
+                        doctorId,
+                        slot.getSlotDate()
+                );
+            }
+            return (currentMax != null ? currentMax : 0) + 1;
+        }
     }
 
     private void assertCanManagePendingQueue(Role actorRole, String actionLabel) {

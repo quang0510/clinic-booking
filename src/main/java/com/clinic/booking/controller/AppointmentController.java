@@ -3,7 +3,10 @@ package com.clinic.booking.controller;
 import com.clinic.booking.dto.PageResponse;
 import com.clinic.booking.dto.appointment.AppointmentResponse;
 import com.clinic.booking.dto.appointment.CancelAppointmentRequest;
+import com.clinic.booking.dto.appointment.CheckInAppointmentRequest;
+import com.clinic.booking.dto.appointment.CompleteAppointmentRequest;
 import com.clinic.booking.dto.appointment.CreateAppointmentRequest;
+import com.clinic.booking.dto.appointment.MarkNoShowRequest;
 import com.clinic.booking.dto.appointment.RejectAppointmentRequest;
 import com.clinic.booking.dto.appointment.RescheduleAppointmentRequest;
 import com.clinic.booking.entity.AppointmentStatus;
@@ -33,7 +36,7 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/v1/appointments")
 @RequiredArgsConstructor
-@Tag(name = "Appointments", description = "Đặt lịch khám mới, điều phối và quản lý vòng đời lịch hẹn (FR-BOK-01..04, FR-APT-01)")
+@Tag(name = "Appointments", description = "Đặt lịch khám mới, điều phối và quản lý vòng đời lịch hẹn (FR-BOK-01..04, FR-APT-01..03)")
 public class AppointmentController {
 
     private final AppointmentService appointmentService;
@@ -168,6 +171,63 @@ public class AppointmentController {
             HttpServletRequest httpRequest
     ) {
         AppointmentResponse response = appointmentService.rejectAppointment(
+                id,
+                request,
+                currentUser.getId(),
+                currentUser.getRole(),
+                extractClientIp(httpRequest)
+        );
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/{id}/check-in")
+    @PreAuthorize("hasRole('RECEPTIONIST')")
+    @Operation(summary = "Check-in bệnh nhân CONFIRMED -> CHECKED_IN và cấp số thứ tự trong ca (FR-APT-02, BR-14, BR-15)")
+    public ResponseEntity<AppointmentResponse> checkInAppointment(
+            @PathVariable Long id,
+            @Valid @RequestBody(required = false) CheckInAppointmentRequest request,
+            @AuthenticationPrincipal ClinicUserDetails currentUser,
+            HttpServletRequest httpRequest
+    ) {
+        AppointmentResponse response = appointmentService.checkInAppointment(
+                id,
+                request,
+                currentUser.getId(),
+                currentUser.getRole(),
+                extractClientIp(httpRequest)
+        );
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/{id}/complete")
+    @PreAuthorize("hasRole('DOCTOR')")
+    @Operation(summary = "Bác sĩ hoàn thành buổi khám CHECKED_IN -> COMPLETED sau khi đã lưu hồ sơ bệnh án (FR-APT-03, BR-14)")
+    public ResponseEntity<AppointmentResponse> completeAppointment(
+            @PathVariable Long id,
+            @Valid @RequestBody(required = false) CompleteAppointmentRequest request,
+            @AuthenticationPrincipal ClinicUserDetails currentUser,
+            HttpServletRequest httpRequest
+    ) {
+        AppointmentResponse response = appointmentService.completeAppointment(
+                id,
+                request,
+                currentUser.getId(),
+                currentUser.getRole(),
+                extractClientIp(httpRequest)
+        );
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/{id}/no-show")
+    @PreAuthorize("hasRole('RECEPTIONIST')")
+    @Operation(summary = "Lễ tân đánh dấu bệnh nhân vắng mặt CONFIRMED -> NO_SHOW sau 15 phút kể từ giờ hẹn (FR-APT-03, BR-14, BR-16)")
+    public ResponseEntity<AppointmentResponse> markNoShow(
+            @PathVariable Long id,
+            @Valid @RequestBody(required = false) MarkNoShowRequest request,
+            @AuthenticationPrincipal ClinicUserDetails currentUser,
+            HttpServletRequest httpRequest
+    ) {
+        AppointmentResponse response = appointmentService.markNoShow(
                 id,
                 request,
                 currentUser.getId(),

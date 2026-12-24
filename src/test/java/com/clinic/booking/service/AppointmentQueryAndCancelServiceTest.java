@@ -19,6 +19,7 @@ import com.clinic.booking.exception.BusinessException;
 import com.clinic.booking.repository.AppointmentRepository;
 import com.clinic.booking.repository.DoctorLeaveRepository;
 import com.clinic.booking.repository.DoctorRepository;
+import com.clinic.booking.repository.MedicalRecordRepository;
 import com.clinic.booking.repository.PatientRepository;
 import com.clinic.booking.repository.TimeSlotRepository;
 import com.clinic.booking.repository.UserRepository;
@@ -78,6 +79,8 @@ class AppointmentQueryAndCancelServiceTest {
     @Mock
     private UserRepository userRepository;
     @Mock
+    private MedicalRecordRepository medicalRecordRepository;
+    @Mock
     private AppointmentNotificationService appointmentNotificationService;
     @Mock
     private SystemAuditService systemAuditService;
@@ -103,6 +106,7 @@ class AppointmentQueryAndCancelServiceTest {
                 timeSlotRepository,
                 doctorLeaveRepository,
                 userRepository,
+                medicalRecordRepository,
                 appointmentNotificationService,
                 systemAuditService,
                 new AppointmentStateMachine(),

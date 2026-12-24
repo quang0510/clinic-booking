@@ -92,4 +92,47 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
     );
 
     long countByTimeSlotIdInAndStatusIn(Collection<Long> timeSlotIds, Collection<AppointmentStatus> statuses);
+
+    @Query("""
+            SELECT COALESCE(MAX(a.queueNumber), 0) FROM Appointment a
+            WHERE a.doctor.id = :doctorId
+              AND a.timeSlot.schedule.id = :scheduleId
+              AND a.timeSlot.slotDate = :slotDate
+            """)
+    Integer findMaxQueueNumberByDoctorAndScheduleAndDate(
+            @Param("doctorId") Long doctorId,
+            @Param("scheduleId") Long scheduleId,
+            @Param("slotDate") LocalDate slotDate
+    );
+
+    @Query("""
+            SELECT COALESCE(MAX(a.queueNumber), 0) FROM Appointment a
+            WHERE a.doctor.id = :doctorId
+              AND a.timeSlot.slotDate = :slotDate
+            """)
+    Integer findMaxQueueNumberByDoctorAndDate(
+            @Param("doctorId") Long doctorId,
+            @Param("slotDate") LocalDate slotDate
+    );
+
+    @EntityGraph(attributePaths = {
+            "patient", "patient.user",
+            "doctor", "doctor.user", "doctor.specialty",
+            "timeSlot"
+    })
+    @Query("""
+            SELECT a FROM Appointment a
+            JOIN a.timeSlot ts
+            WHERE a.status = :status
+              AND (
+                    ts.slotDate < :cutoffDate
+                    OR (ts.slotDate = :cutoffDate AND ts.startTime < :cutoffTime)
+              )
+            ORDER BY ts.slotDate ASC, ts.startTime ASC, a.id ASC
+            """)
+    List<Appointment> findOverdueAppointmentsForAutoNoShow(
+            @Param("status") AppointmentStatus status,
+            @Param("cutoffDate") LocalDate cutoffDate,
+            @Param("cutoffTime") LocalTime cutoffTime
+    );
 }

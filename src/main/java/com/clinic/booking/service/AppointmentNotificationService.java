@@ -29,6 +29,9 @@ public class AppointmentNotificationService {
     public static final String TYPE_APPOINTMENT_REJECTED = "APPOINTMENT_REJECTED";
     public static final String TYPE_APPOINTMENT_CANCELLED = "APPOINTMENT_CANCELLED";
     public static final String TYPE_APPOINTMENT_RESCHEDULED = "APPOINTMENT_RESCHEDULED";
+    public static final String TYPE_APPOINTMENT_CHECKED_IN = "APPOINTMENT_CHECKED_IN";
+    public static final String TYPE_APPOINTMENT_COMPLETED = "APPOINTMENT_COMPLETED";
+    public static final String TYPE_APPOINTMENT_NO_SHOW = "APPOINTMENT_NO_SHOW";
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
@@ -420,6 +423,144 @@ public class AppointmentNotificationService {
                 .user(patientUser)
                 .appointment(appointment)
                 .type(TYPE_APPOINTMENT_REJECTED)
+                .title(title)
+                .message(message)
+                .isRead(false)
+                .emailStatus(emailStatus)
+                .build());
+    }
+
+    /**
+     * Gửi thông báo In-app cho Bác sĩ khi bệnh nhân đã Check-in vào hàng chờ (FR-APT-02).
+     */
+    public void notifyAppointmentCheckedIn(Appointment appointment, boolean lateOverride) {
+        if (appointment == null || appointment.getDoctor() == null || appointment.getPatient() == null || appointment.getTimeSlot() == null) {
+            return;
+        }
+        User doctorUser = appointment.getDoctor().getUser();
+        if (doctorUser == null) {
+            return;
+        }
+
+        TimeSlot slot = appointment.getTimeSlot();
+        String slotTime = slot.getStartTime().format(TIME_FMT) + " - " + slot.getEndTime().format(TIME_FMT);
+        String queueLabel = appointment.getQueueNumber() != null ? "STT #" + appointment.getQueueNumber() : "Đã xếp hàng";
+        String lateSuffix = lateOverride ? " (check-in trễ)" : "";
+
+        String title = "Bệnh nhân " + appointment.getPatient().getFullName() + " đã Check-in (" + queueLabel + ")";
+        String message = """
+                Bệnh nhân %s (mã lịch %s) đã hoàn tất check-in%s cho khung giờ %s.
+                - Số thứ tự trong ca: %s
+                - Phòng khám: %s
+                """.formatted(
+                appointment.getPatient().getFullName(),
+                appointment.getAppointmentCode(),
+                lateSuffix,
+                slotTime,
+                queueLabel,
+                appointment.getDoctor().getRoomNumber() != null ? appointment.getDoctor().getRoomNumber() : "Đang cập nhật"
+        );
+
+        notificationRepository.save(Notification.builder()
+                .user(doctorUser)
+                .appointment(appointment)
+                .type(TYPE_APPOINTMENT_CHECKED_IN)
+                .title(title)
+                .message(message)
+                .isRead(false)
+                .emailStatus(NotificationEmailStatus.SKIPPED)
+                .build());
+    }
+
+    /**
+     * Gửi thông báo hoàn thành buổi khám cho Bệnh nhân để xem hồ sơ bệnh án (FR-APT-03 AC-1).
+     */
+    public void notifyAppointmentCompleted(Appointment appointment) {
+        if (appointment == null || appointment.getPatient() == null || appointment.getTimeSlot() == null) {
+            return;
+        }
+        User patientUser = appointment.getPatient().getUser();
+        if (patientUser == null) {
+            return;
+        }
+
+        TimeSlot slot = appointment.getTimeSlot();
+        String slotDate = slot.getSlotDate().format(DATE_FMT);
+        String doctorTitle = appointment.getDoctor().getTitle() != null ? appointment.getDoctor().getTitle().trim() : "";
+        String doctorFullName = appointment.getDoctor().getUser().getFullName();
+        String doctorDisplay = doctorTitle.isEmpty() ? doctorFullName : doctorTitle + " " + doctorFullName;
+
+        String title = "Buổi khám " + appointment.getAppointmentCode() + " đã hoàn thành";
+        String message = """
+                Xin chào %s,
+
+                Buổi khám ngày %s với %s (%s) đã hoàn thành.
+                Bạn có thể đăng nhập hệ thống để xem hồ sơ bệnh án và đơn thuốc (nếu có) của lần khám này.
+
+                Trân trọng,
+                Phòng khám Đa khoa CABS
+                """.formatted(
+                appointment.getPatient().getFullName(),
+                slotDate,
+                doctorDisplay,
+                appointment.getDoctor().getSpecialty().getName()
+        );
+
+        NotificationEmailStatus emailStatus = sendEmailSafe(patientUser.getEmail(), title, message);
+        notificationRepository.save(Notification.builder()
+                .user(patientUser)
+                .appointment(appointment)
+                .type(TYPE_APPOINTMENT_COMPLETED)
+                .title(title)
+                .message(message)
+                .isRead(false)
+                .emailStatus(emailStatus)
+                .build());
+    }
+
+    /**
+     * Gửi thông báo đánh dấu vắng mặt NO_SHOW cho Bệnh nhân (FR-APT-03, BR-16).
+     */
+    public void notifyAppointmentNoShow(Appointment appointment, boolean autoMarked) {
+        if (appointment == null || appointment.getPatient() == null || appointment.getTimeSlot() == null) {
+            return;
+        }
+        User patientUser = appointment.getPatient().getUser();
+        if (patientUser == null) {
+            return;
+        }
+
+        TimeSlot slot = appointment.getTimeSlot();
+        String slotDate = slot.getSlotDate().format(DATE_FMT);
+        String slotTime = slot.getStartTime().format(TIME_FMT) + " - " + slot.getEndTime().format(TIME_FMT);
+        String sourceNote = autoMarked
+                ? "Hệ thống tự động ghi nhận vắng mặt do quá 30 phút kể từ giờ hẹn mà chưa check-in."
+                : "Lễ tân đã ghi nhận vắng mặt do quá thời gian check-in quy định.";
+
+        String title = "Lịch khám " + appointment.getAppointmentCode() + " được ghi nhận vắng mặt (NO_SHOW)";
+        String message = """
+                Xin chào %s,
+
+                Lịch khám %s vào lúc %s ngày %s đã được chuyển sang trạng thái vắng mặt (NO_SHOW).
+                %s
+
+                Nếu bạn vẫn có nhu cầu thăm khám, vui lòng đặt lịch hẹn mới trên hệ thống.
+
+                Trân trọng,
+                Phòng khám Đa khoa CABS
+                """.formatted(
+                appointment.getPatient().getFullName(),
+                appointment.getAppointmentCode(),
+                slotTime,
+                slotDate,
+                sourceNote
+        );
+
+        NotificationEmailStatus emailStatus = sendEmailSafe(patientUser.getEmail(), title, message);
+        notificationRepository.save(Notification.builder()
+                .user(patientUser)
+                .appointment(appointment)
+                .type(TYPE_APPOINTMENT_NO_SHOW)
                 .title(title)
                 .message(message)
                 .isRead(false)
