@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,6 +30,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class MedicalRecordController {
 
     private final MedicalRecordService medicalRecordService;
+
+    @GetMapping
+    @PreAuthorize("hasAnyRole('DOCTOR', 'PATIENT')")
+    @Operation(summary = "Xem chi tiết hồ sơ bệnh án và đơn thuốc của một lịch khám theo phân quyền BR-18 (FR-EMR-02)")
+    public ResponseEntity<MedicalRecordResponse> getMedicalRecord(
+            @PathVariable Long appointmentId,
+            @AuthenticationPrincipal ClinicUserDetails currentUser,
+            HttpServletRequest httpRequest
+    ) {
+        MedicalRecordResponse response = medicalRecordService.getMedicalRecordByAppointmentId(
+                appointmentId,
+                currentUser.getId(),
+                currentUser.getRole(),
+                extractClientIp(httpRequest)
+        );
+        return ResponseEntity.ok(response);
+    }
 
     @PostMapping
     @PreAuthorize("hasRole('DOCTOR')")

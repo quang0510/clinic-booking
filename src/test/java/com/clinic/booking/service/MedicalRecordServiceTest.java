@@ -21,6 +21,7 @@ import com.clinic.booking.exception.ResourceNotFoundException;
 import com.clinic.booking.repository.AppointmentRepository;
 import com.clinic.booking.repository.DoctorRepository;
 import com.clinic.booking.repository.MedicalRecordRepository;
+import com.clinic.booking.repository.PatientRepository;
 import com.clinic.booking.repository.PrescriptionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -70,6 +71,8 @@ class MedicalRecordServiceTest {
     @Mock
     private DoctorRepository doctorRepository;
     @Mock
+    private PatientRepository patientRepository;
+    @Mock
     private SystemAuditService systemAuditService;
     @Mock
     private ApplicationEventPublisher eventPublisher;
@@ -89,6 +92,7 @@ class MedicalRecordServiceTest {
                 prescriptionRepository,
                 appointmentRepository,
                 doctorRepository,
+                patientRepository,
                 systemAuditService,
                 eventPublisher,
                 FIXED_CLOCK

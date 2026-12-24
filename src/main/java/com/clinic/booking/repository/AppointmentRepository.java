@@ -39,6 +39,8 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
 
     boolean existsByAppointmentCode(String appointmentCode);
 
+    boolean existsByPatientIdAndDoctorId(Long patientId, Long doctorId);
+
     long countByAppointmentCodeStartingWith(String prefix);
 
     long countByPatientIdAndStatusIn(Long patientId, Collection<AppointmentStatus> statuses);

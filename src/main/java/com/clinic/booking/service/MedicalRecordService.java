@@ -1,5 +1,6 @@
 package com.clinic.booking.service;
 
+import com.clinic.booking.dto.PageResponse;
 import com.clinic.booking.dto.emr.AppendAddendumRequest;
 import com.clinic.booking.dto.emr.MedicalRecordResponse;
 import com.clinic.booking.dto.emr.PrescriptionItemRequest;
@@ -9,16 +10,22 @@ import com.clinic.booking.entity.Appointment;
 import com.clinic.booking.entity.AppointmentStatus;
 import com.clinic.booking.entity.Doctor;
 import com.clinic.booking.entity.MedicalRecord;
+import com.clinic.booking.entity.Patient;
 import com.clinic.booking.entity.Prescription;
+import com.clinic.booking.entity.Role;
 import com.clinic.booking.event.MedicalRecordChangedEvent;
 import com.clinic.booking.exception.BusinessException;
 import com.clinic.booking.exception.ResourceNotFoundException;
 import com.clinic.booking.repository.AppointmentRepository;
 import com.clinic.booking.repository.DoctorRepository;
 import com.clinic.booking.repository.MedicalRecordRepository;
+import com.clinic.booking.repository.PatientRepository;
 import com.clinic.booking.repository.PrescriptionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,7 +34,10 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -40,6 +50,7 @@ public class MedicalRecordService {
     private final PrescriptionRepository prescriptionRepository;
     private final AppointmentRepository appointmentRepository;
     private final DoctorRepository doctorRepository;
+    private final PatientRepository patientRepository;
     private final SystemAuditService systemAuditService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clinicClock;
@@ -224,6 +235,119 @@ public class MedicalRecordService {
         return toResponse(savedRecord, appointment, prescriptions, now);
     }
 
+    @Transactional
+    public MedicalRecordResponse getMedicalRecordByAppointmentId(
+            Long appointmentId,
+            Long actorUserId,
+            Role actorRole,
+            String ipAddress
+    ) {
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        Appointment appointment = resolveAppointment(appointmentId);
+        Doctor doctorViewer = authorizeEmrViewerForPatient(appointment.getPatient().getId(), actorUserId, actorRole, false);
+
+        MedicalRecord record = medicalRecordRepository.findWithDetailsByAppointmentId(appointmentId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Chưa tồn tại hồ sơ bệnh án cho lịch khám #" + appointmentId + "."
+                ));
+
+        List<Prescription> prescriptions = prescriptionRepository.findByMedicalRecordIdOrderByIdAsc(record.getId());
+
+        if (doctorViewer != null) {
+            systemAuditService.record(
+                    doctorViewer.getUser(),
+                    "VIEW_MEDICAL_RECORD",
+                    "MEDICAL_RECORD",
+                    String.valueOf(record.getId()),
+                    ipAddress,
+                    "appointmentCode=" + appointment.getAppointmentCode()
+                            + ", patientId=" + appointment.getPatient().getId()
+            );
+        }
+
+        return toResponse(record, appointment, prescriptions, now);
+    }
+
+    @Transactional
+    public PageResponse<MedicalRecordResponse> getMyMedicalRecords(
+            LocalDate fromDate,
+            LocalDate toDate,
+            int page,
+            int size,
+            Long actorUserId,
+            String ipAddress
+    ) {
+        Patient currentPatient = resolvePatientByUserId(actorUserId);
+        return getPatientMedicalRecords(
+                currentPatient.getId(),
+                fromDate,
+                toDate,
+                page,
+                size,
+                actorUserId,
+                Role.PATIENT,
+                ipAddress
+        );
+    }
+
+    @Transactional
+    public PageResponse<MedicalRecordResponse> getPatientMedicalRecords(
+            Long patientId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            int page,
+            int size,
+            Long actorUserId,
+            Role actorRole,
+            String ipAddress
+    ) {
+        validateDateRange(fromDate, toDate);
+        Pageable pageable = buildPageable(page, size);
+
+        Doctor doctorViewer = authorizeEmrViewerForPatient(patientId, actorUserId, actorRole, true);
+
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        Page<MedicalRecord> recordPage = medicalRecordRepository.findPatientMedicalHistory(
+                patientId,
+                fromDate,
+                toDate,
+                pageable
+        );
+
+        List<MedicalRecord> records = recordPage.getContent();
+        Map<Long, List<Prescription>> prescriptionsByRecordId = loadPrescriptionsByRecordIds(records);
+
+        Page<MedicalRecordResponse> responsePage = recordPage.map(record -> toResponse(
+                record,
+                record.getAppointment(),
+                prescriptionsByRecordId.getOrDefault(record.getId(), List.of()),
+                now
+        ));
+
+        if (doctorViewer != null) {
+            String details = "patientId=" + patientId
+                    + ", totalRecords=" + recordPage.getTotalElements()
+                    + ", page=" + pageable.getPageNumber()
+                    + ", size=" + pageable.getPageSize();
+            if (fromDate != null) {
+                details += ", fromDate=" + fromDate;
+            }
+            if (toDate != null) {
+                details += ", toDate=" + toDate;
+            }
+            systemAuditService.record(
+                    doctorViewer.getUser(),
+                    "VIEW_PATIENT_MEDICAL_RECORDS",
+                    "PATIENT",
+                    String.valueOf(patientId),
+                    ipAddress,
+                    details
+            );
+        }
+
+        return PageResponse.from(responsePage);
+    }
+
     public boolean isLockedAfter24Hours(Appointment appointment, LocalDateTime now) {
         return appointment.getStatus() == AppointmentStatus.COMPLETED
                 && appointment.getCompletedAt() != null
@@ -237,6 +361,105 @@ public class MedicalRecordService {
                         "DOCTOR_PROFILE_NOT_FOUND",
                         "Tài khoản hiện tại không gắn với hồ sơ bác sĩ hợp lệ."
                 ));
+    }
+
+    private Patient resolvePatientByUserId(Long actorUserId) {
+        return patientRepository.findByUserId(actorUserId)
+                .orElseThrow(() -> new BusinessException(
+                        HttpStatus.FORBIDDEN,
+                        "PATIENT_PROFILE_NOT_FOUND",
+                        "Tài khoản hiện tại không gắn với hồ sơ bệnh nhân hợp lệ."
+                ));
+    }
+
+    /**
+     * Kiểm tra phân quyền xem hồ sơ bệnh án theo BR-18 & FR-EMR-02:
+     * - PATIENT: chỉ xem được hồ sơ của chính mình (kiểm tra trước khi tra DB bệnh nhân để chống IDOR enumeration).
+     * - DOCTOR: chỉ xem được hồ sơ của bệnh nhân có lịch khám với mình (hoặc từng được bác sĩ lập hồ sơ bệnh án).
+     * - RECEPTIONIST / ADMIN / vai trò khác: bị chặn tuyệt đối (403 Forbidden).
+     *
+     * @return Doctor entity nếu người xem là DOCTOR (để ghi audit log), ngược lại trả null nếu là PATIENT.
+     */
+    private Doctor authorizeEmrViewerForPatient(
+            Long targetPatientId,
+            Long actorUserId,
+            Role actorRole,
+            boolean verifyPatientExistsForDoctor
+    ) {
+        if (actorRole == Role.PATIENT) {
+            Patient currentPatient = resolvePatientByUserId(actorUserId);
+            if (!currentPatient.getId().equals(targetPatientId)) {
+                throw new BusinessException(
+                        HttpStatus.FORBIDDEN,
+                        "FORBIDDEN_EMR_ACCESS",
+                        "Bạn chỉ có quyền xem hồ sơ bệnh án của chính mình."
+                );
+            }
+            return null;
+        }
+
+        if (actorRole == Role.DOCTOR) {
+            Doctor currentDoctor = resolveDoctorByUserId(actorUserId);
+            if (verifyPatientExistsForDoctor && !patientRepository.existsById(targetPatientId)) {
+                throw new ResourceNotFoundException("Không tìm thấy bệnh nhân #" + targetPatientId + ".");
+            }
+            boolean hasRelationship = appointmentRepository.existsByPatientIdAndDoctorId(targetPatientId, currentDoctor.getId())
+                    || medicalRecordRepository.existsByPatientIdAndDoctorId(targetPatientId, currentDoctor.getId());
+            if (!hasRelationship) {
+                throw new BusinessException(
+                        HttpStatus.FORBIDDEN,
+                        "FORBIDDEN_EMR_ACCESS",
+                        "Bác sĩ chỉ được xem hồ sơ bệnh án của bệnh nhân có lịch khám với mình."
+                );
+            }
+            return currentDoctor;
+        }
+
+        throw new BusinessException(
+                HttpStatus.FORBIDDEN,
+                "FORBIDDEN_EMR_ACCESS",
+                "Bạn không có quyền xem chi tiết hồ sơ bệnh án và đơn thuốc."
+        );
+    }
+
+    private void validateDateRange(LocalDate fromDate, LocalDate toDate) {
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_DATE_RANGE",
+                    "Ngày bắt đầu (fromDate) không được lớn hơn ngày kết thúc (toDate)."
+            );
+        }
+    }
+
+    private Pageable buildPageable(int page, int size) {
+        if (page < 0) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_PAGINATION",
+                    "Chỉ số trang (page) phải lớn hơn hoặc bằng 0."
+            );
+        }
+        if (size < 1 || size > 100) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_PAGINATION",
+                    "Kích thước trang (size) phải từ 1 đến 100."
+            );
+        }
+        return PageRequest.of(page, size);
+    }
+
+    private Map<Long, List<Prescription>> loadPrescriptionsByRecordIds(List<MedicalRecord> records) {
+        if (records == null || records.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> recordIds = records.stream()
+                .map(MedicalRecord::getId)
+                .toList();
+        return prescriptionRepository.findByMedicalRecordIdInOrderByMedicalRecordIdAscIdAsc(recordIds)
+                .stream()
+                .collect(Collectors.groupingBy(p -> p.getMedicalRecord().getId()));
     }
 
     private Appointment resolveAppointment(Long appointmentId) {
