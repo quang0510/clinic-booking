@@ -87,7 +87,7 @@ class PatientProfileServiceTest {
         User user = sampleUser();
         Patient patient = samplePatient(user);
         when(patientRepository.findByUserId(10L)).thenReturn(Optional.of(patient));
-        when(patientRepository.save(any(Patient.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(patientRepository.saveAndFlush(any(Patient.class))).thenAnswer(inv -> inv.getArgument(0));
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         UpdatePatientProfileRequest request = new UpdatePatientProfileRequest(

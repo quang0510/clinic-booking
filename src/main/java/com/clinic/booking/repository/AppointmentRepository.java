@@ -23,7 +23,7 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
     @EntityGraph(attributePaths = {
             "patient", "patient.user",
             "doctor", "doctor.user", "doctor.specialty",
-            "timeSlot",
+            "timeSlot", "timeSlot.schedule",
             "confirmedBy", "cancelledBy"
     })
     Optional<Appointment> findWithDetailsById(Long id);
@@ -41,7 +41,16 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
 
     boolean existsByPatientIdAndDoctorId(Long patientId, Long doctorId);
 
+    boolean existsByPatientIdAndDoctorIdAndStatusIn(
+            Long patientId,
+            Long doctorId,
+            Collection<AppointmentStatus> statuses
+    );
+
     long countByAppointmentCodeStartingWith(String prefix);
+
+    @Query(value = "SELECT nextval('seq_appointment_code')", nativeQuery = true)
+    Long nextAppointmentCodeSequence();
 
     long countByPatientIdAndStatusIn(Long patientId, Collection<AppointmentStatus> statuses);
 
@@ -126,6 +135,8 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
             SELECT a FROM Appointment a
             JOIN a.timeSlot ts
             WHERE a.status = :status
+              AND (a.requiresReschedule IS NULL OR a.requiresReschedule = false)
+              AND ts.status <> com.clinic.booking.entity.TimeSlotStatus.BLOCKED
               AND (
                     ts.slotDate < :cutoffDate
                     OR (ts.slotDate = :cutoffDate AND ts.startTime < :cutoffTime)

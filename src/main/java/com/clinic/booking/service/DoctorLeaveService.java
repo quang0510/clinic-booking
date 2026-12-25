@@ -24,7 +24,10 @@ import com.clinic.booking.repository.DoctorLeaveRepository;
 import com.clinic.booking.repository.DoctorRepository;
 import com.clinic.booking.repository.TimeSlotRepository;
 import com.clinic.booking.repository.UserRepository;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,10 +35,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -50,6 +57,10 @@ public class DoctorLeaveService {
             EnumSet.of(AppointmentStatus.CHECKED_IN);
     private static final Set<LeaveStatus> ACTIVE_LEAVE_STATUSES =
             EnumSet.of(LeaveStatus.PENDING, LeaveStatus.APPROVED);
+    private static final Sort LEAVE_SORT = Sort.by(
+            Sort.Order.desc("startDateTime"),
+            Sort.Order.desc("createdAt")
+    );
 
     private final DoctorLeaveRepository doctorLeaveRepository;
     private final DoctorRepository doctorRepository;
@@ -86,16 +97,102 @@ public class DoctorLeaveService {
         }
 
         LocalDateTime fromDateTime = fromDate != null ? fromDate.atStartOfDay() : null;
-        LocalDateTime toDateTime = toDate != null ? toDate.atTime(LocalTime.MAX) : null;
+        LocalDateTime toDateTimeExclusive = toDate != null ? toDate.plusDays(1).atStartOfDay() : null;
 
-        List<DoctorLeave> leaves = doctorLeaveRepository.searchLeaves(
-                effectiveDoctorId,
-                status,
-                leaveType,
-                fromDateTime,
-                toDateTime
-        );
-        return leaves.stream().map(this::toResponseWithSnapshot).toList();
+        Long finalDoctorId = effectiveDoctorId;
+        Specification<DoctorLeave> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (finalDoctorId != null) {
+                predicates.add(cb.equal(root.get("doctor").get("id"), finalDoctorId));
+            }
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (leaveType != null) {
+                predicates.add(cb.equal(root.get("leaveType"), leaveType));
+            }
+            if (fromDateTime != null) {
+                predicates.add(cb.greaterThan(root.get("endDateTime"), fromDateTime));
+            }
+            if (toDateTimeExclusive != null) {
+                predicates.add(cb.lessThan(root.get("startDateTime"), toDateTimeExclusive));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+
+        List<DoctorLeave> leaves = doctorLeaveRepository.findAll(spec, LEAVE_SORT);
+        if (leaves.isEmpty()) {
+            return List.of();
+        }
+
+        // Batch-load slots per doctor and affected appointments to eliminate 2N+1 queries
+        Map<Long, LocalDate> minDateByDoctor = new HashMap<>();
+        Map<Long, LocalDate> maxDateByDoctor = new HashMap<>();
+        for (DoctorLeave leave : leaves) {
+            if (leave.getStatus() == LeaveStatus.REJECTED) {
+                continue;
+            }
+            Long docId = leave.getDoctor().getId();
+            LocalDate startD = leave.getStartDateTime().toLocalDate();
+            LocalDate endD = leave.getEndDateTime().toLocalDate();
+            minDateByDoctor.merge(docId, startD, (a, b) -> a.isBefore(b) ? a : b);
+            maxDateByDoctor.merge(docId, endD, (a, b) -> a.isAfter(b) ? a : b);
+        }
+
+        Map<Long, List<TimeSlot>> slotsByDoctor = new HashMap<>();
+        for (Long docId : minDateByDoctor.keySet()) {
+            slotsByDoctor.put(
+                    docId,
+                    timeSlotRepository.findByDoctorIdAndSlotDateBetweenOrderBySlotDateAscStartTimeAsc(
+                            docId,
+                            minDateByDoctor.get(docId),
+                            maxDateByDoctor.get(docId)
+                    )
+            );
+        }
+
+        Map<Long, List<TimeSlot>> overlappingByLeaveId = new LinkedHashMap<>();
+        Set<Long> allSlotIds = new HashSet<>();
+        for (DoctorLeave leave : leaves) {
+            if (leave.getStatus() == LeaveStatus.REJECTED) {
+                overlappingByLeaveId.put(leave.getId(), List.of());
+                continue;
+            }
+            List<TimeSlot> docSlots = slotsByDoctor.getOrDefault(leave.getDoctor().getId(), List.of());
+            List<TimeSlot> matching = filterOverlappingSlots(docSlots, leave.getStartDateTime(), leave.getEndDateTime());
+            overlappingByLeaveId.put(leave.getId(), matching);
+            for (TimeSlot slot : matching) {
+                allSlotIds.add(slot.getId());
+            }
+        }
+
+        Map<Long, List<Appointment>> appointmentsBySlotId = new HashMap<>();
+        if (!allSlotIds.isEmpty()) {
+            List<Appointment> allAffected = appointmentRepository.findByTimeSlotIdsAndStatuses(allSlotIds, AFFECTED_STATUSES);
+            for (Appointment appt : allAffected) {
+                appointmentsBySlotId
+                        .computeIfAbsent(appt.getTimeSlot().getId(), ignored -> new ArrayList<>())
+                        .add(appt);
+            }
+        }
+
+        List<DoctorLeaveResponse> responses = new ArrayList<>(leaves.size());
+        for (DoctorLeave leave : leaves) {
+            if (leave.getStatus() == LeaveStatus.REJECTED) {
+                responses.add(toResponse(leave, List.of(), 0));
+                continue;
+            }
+            List<TimeSlot> matchingSlots = overlappingByLeaveId.getOrDefault(leave.getId(), List.of());
+            List<Appointment> affected = new ArrayList<>();
+            for (TimeSlot slot : matchingSlots) {
+                affected.addAll(appointmentsBySlotId.getOrDefault(slot.getId(), List.of()));
+            }
+            int blockedSlotCount = leave.getStatus() == LeaveStatus.APPROVED
+                    ? (int) matchingSlots.stream().filter(s -> s.getStatus() == TimeSlotStatus.BLOCKED).count()
+                    : 0;
+            responses.add(toResponse(leave, affected, blockedSlotCount));
+        }
+        return responses;
     }
 
     @Transactional(readOnly = true)
@@ -121,7 +218,7 @@ public class DoctorLeaveService {
             Long actorUserId,
             Role actorRole
     ) {
-        Doctor doctor = resolveTargetDoctor(doctorId, actorUserId, actorRole);
+        Doctor doctor = resolveTargetDoctor(doctorId, actorUserId, actorRole, false);
         validateTimeRange(startDateTime, endDateTime);
 
         List<TimeSlot> overlappingSlots = findOverlappingSlots(doctor.getId(), startDateTime, endDateTime);
@@ -156,7 +253,8 @@ public class DoctorLeaveService {
             Role actorRole,
             String ipAddress
     ) {
-        Doctor doctor = resolveTargetDoctor(request.doctorId(), actorUserId, actorRole);
+        // Khóa bi quan hàng bác sĩ để chống tạo đồng thời lịch nghỉ chồng nhau hoặc chồng ca làm việc
+        Doctor doctor = resolveTargetDoctor(request.doctorId(), actorUserId, actorRole, true);
         ensureDoctorActive(doctor);
         validateTimeRange(request.startDateTime(), request.endDateTime());
 
@@ -211,7 +309,7 @@ public class DoctorLeaveService {
                 .approvedBy(autoApprove ? actorUser : null)
                 .build();
 
-        DoctorLeave savedLeave = doctorLeaveRepository.save(leave);
+        DoctorLeave savedLeave = doctorLeaveRepository.saveAndFlush(leave);
 
         int blockedSlotCount = 0;
         if (autoApprove) {
@@ -266,10 +364,22 @@ public class DoctorLeaveService {
             );
         }
 
-        ensureDoctorActive(leave.getDoctor());
+        // Khóa bi quan hàng bác sĩ trước khi duyệt để chống race condition với tạo lịch nghỉ/đặt lịch mới
+        Doctor lockedDoctor = doctorRepository.findByIdForUpdate(leave.getDoctor().getId())
+                .orElse(leave.getDoctor());
+        ensureDoctorActive(lockedDoctor);
+
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        if (!leave.getEndDateTime().isAfter(now)) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "PAST_LEAVE_NOT_ALLOWED",
+                    "Không thể phê duyệt yêu cầu lịch nghỉ đã nằm hoàn toàn trong quá khứ"
+            );
+        }
 
         List<DoctorLeave> overlappingApproved = doctorLeaveRepository.findOverlappingLeaves(
-                leave.getDoctor().getId(),
+                lockedDoctor.getId(),
                 leave.getStartDateTime(),
                 leave.getEndDateTime(),
                 Set.of(LeaveStatus.APPROVED)
@@ -283,7 +393,7 @@ public class DoctorLeaveService {
         }
 
         List<TimeSlot> overlappingSlots = findOverlappingSlots(
-                leave.getDoctor().getId(),
+                lockedDoctor.getId(),
                 leave.getStartDateTime(),
                 leave.getEndDateTime()
         );
@@ -299,7 +409,7 @@ public class DoctorLeaveService {
 
         leave.setStatus(LeaveStatus.APPROVED);
         leave.setApprovedBy(approver);
-        DoctorLeave savedLeave = doctorLeaveRepository.save(leave);
+        DoctorLeave savedLeave = doctorLeaveRepository.saveAndFlush(leave);
 
         AffectedAppointmentAction action = (request != null && request.affectedAppointmentAction() != null)
                 ? request.affectedAppointmentAction()
@@ -349,7 +459,7 @@ public class DoctorLeaveService {
 
         leave.setStatus(LeaveStatus.REJECTED);
         leave.setApprovedBy(reviewer);
-        DoctorLeave savedLeave = doctorLeaveRepository.save(leave);
+        DoctorLeave savedLeave = doctorLeaveRepository.saveAndFlush(leave);
 
         systemAuditService.record(
                 reviewer,
@@ -370,17 +480,23 @@ public class DoctorLeaveService {
             AffectedAppointmentAction action,
             User actorUser
     ) {
-        for (TimeSlot slot : overlappingSlots) {
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        List<TimeSlot> slotsToBlock = overlappingSlots.stream()
+                .filter(slot -> LocalDateTime.of(slot.getSlotDate(), slot.getEndTime()).isAfter(now))
+                .toList();
+
+        for (TimeSlot slot : slotsToBlock) {
             slot.setStatus(TimeSlotStatus.BLOCKED);
         }
 
         if (!affectedAppointments.isEmpty()) {
             if (action == AffectedAppointmentAction.CANCEL_APPOINTMENTS) {
-                String cancelReason = buildCancelReason(savedLeave.getReason());
+                String cancelReason = buildCancelReason(savedLeave);
                 for (Appointment appointment : affectedAppointments) {
                     appointment.setStatus(AppointmentStatus.CANCELLED);
                     appointment.setCancelReason(cancelReason);
                     appointment.setCancelledBy(actorUser);
+                    appointment.setCancelledAt(now);
                     appointment.setRequiresReschedule(Boolean.FALSE);
                     TimeSlot slot = appointment.getTimeSlot();
                     if (slot.getBookedCount() != null && slot.getBookedCount() > 0) {
@@ -392,23 +508,31 @@ public class DoctorLeaveService {
                     appointment.setRequiresReschedule(Boolean.TRUE);
                 }
             }
-            appointmentRepository.saveAll(affectedAppointments);
+            appointmentRepository.saveAllAndFlush(affectedAppointments);
         }
 
-        if (!overlappingSlots.isEmpty()) {
-            timeSlotRepository.saveAll(overlappingSlots);
+        if (!slotsToBlock.isEmpty()) {
+            timeSlotRepository.saveAllAndFlush(slotsToBlock);
         }
 
         leaveNotificationService.notifyAffectedAppointments(savedLeave, affectedAppointments, action);
-        return overlappingSlots.size();
+        return slotsToBlock.size();
     }
 
-    private String buildCancelReason(String leaveReason) {
-        String raw = "Bác sĩ nghỉ đột xuất: " + leaveReason;
+    private String buildCancelReason(DoctorLeave savedLeave) {
+        String prefix = savedLeave.getLeaveType() == LeaveType.EMERGENCY
+                ? "Bác sĩ nghỉ đột xuất: "
+                : "Bác sĩ nghỉ phép: ";
+        String raw = prefix + savedLeave.getReason();
         return raw.length() <= 500 ? raw : raw.substring(0, 500);
     }
 
-    private Doctor resolveTargetDoctor(Long requestedDoctorId, Long actorUserId, Role actorRole) {
+    private Doctor resolveTargetDoctor(
+            Long requestedDoctorId,
+            Long actorUserId,
+            Role actorRole,
+            boolean lockForUpdate
+    ) {
         if (actorRole == Role.DOCTOR) {
             Doctor ownDoctor = doctorRepository.findWithDetailsByUserId(actorUserId)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ bác sĩ tương ứng với tài khoản"));
@@ -419,6 +543,9 @@ public class DoctorLeaveService {
                         "Bác sĩ chỉ được đăng ký lịch nghỉ cho chính mình"
                 );
             }
+            if (lockForUpdate) {
+                return doctorRepository.findByIdForUpdate(ownDoctor.getId()).orElse(ownDoctor);
+            }
             return ownDoctor;
         }
         if (requestedDoctorId == null) {
@@ -428,12 +555,19 @@ public class DoctorLeaveService {
                     "Vui lòng chọn bác sĩ cần đăng ký lịch nghỉ"
             );
         }
+        if (lockForUpdate) {
+            return doctorRepository.findByIdForUpdate(requestedDoctorId)
+                    .or(() -> doctorRepository.findWithDetailsById(requestedDoctorId))
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bác sĩ với mã: " + requestedDoctorId));
+        }
         return doctorRepository.findWithDetailsById(requestedDoctorId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bác sĩ với mã: " + requestedDoctorId));
     }
 
     private void ensureDoctorActive(Doctor doctor) {
-        if (doctor.getStatus() != DoctorStatus.ACTIVE || doctor.getUser().getStatus() != UserStatus.ACTIVE) {
+        if (doctor.getStatus() != DoctorStatus.ACTIVE
+                || doctor.getUser() == null
+                || doctor.getUser().getStatus() != UserStatus.ACTIVE) {
             throw new BusinessException(
                     HttpStatus.BAD_REQUEST,
                     "DOCTOR_INACTIVE",
@@ -475,7 +609,14 @@ public class DoctorLeaveService {
                         startDateTime.toLocalDate(),
                         endDateTime.toLocalDate()
                 );
+        return filterOverlappingSlots(candidateSlots, startDateTime, endDateTime);
+    }
 
+    private List<TimeSlot> filterOverlappingSlots(
+            List<TimeSlot> candidateSlots,
+            LocalDateTime startDateTime,
+            LocalDateTime endDateTime
+    ) {
         return candidateSlots.stream()
                 .filter(slot -> {
                     LocalDateTime slotStart = LocalDateTime.of(slot.getSlotDate(), slot.getStartTime());
@@ -504,6 +645,9 @@ public class DoctorLeaveService {
     }
 
     private DoctorLeaveResponse toResponseWithSnapshot(DoctorLeave leave) {
+        if (leave.getStatus() == LeaveStatus.REJECTED) {
+            return toResponse(leave, List.of(), 0);
+        }
         List<TimeSlot> overlappingSlots = findOverlappingSlots(
                 leave.getDoctor().getId(),
                 leave.getStartDateTime(),

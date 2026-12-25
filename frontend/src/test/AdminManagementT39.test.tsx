@@ -731,10 +731,11 @@ describe('Task T39 — Màn hình Quản trị viên SCR-10 (CRUD Tài khoản, 
     expect(() => toggleFallbackSpecialtyStatus(2, false)).toThrow(/lịch khám/i);
 
     // 3. Tạo ca 08:00–12:00 (slot 30p) -> sinh đúng 8 slot liên tiếp; tạo tiếp 11:00–14:00 cùng ngày bị chặn (BR-07, TC-05)
+    const testWorkDate = getClinicDateISO(10);
     const created = createFallbackDoctorSchedule({
       doctorId: 1,
       mode: 'SINGLE',
-      workDate: '2026-12-25',
+      workDate: testWorkDate,
       startTime: '08:00',
       endTime: '12:00',
       slotDurationMinutes: 30,
@@ -748,7 +749,7 @@ describe('Task T39 — Màn hình Quản trị viên SCR-10 (CRUD Tài khoản, 
       createFallbackDoctorSchedule({
         doctorId: 1,
         mode: 'SINGLE',
-        workDate: '2026-12-25',
+        workDate: testWorkDate,
         startTime: '11:00',
         endTime: '14:00',
         slotDurationMinutes: 30,
@@ -756,12 +757,12 @@ describe('Task T39 — Màn hình Quản trị viên SCR-10 (CRUD Tài khoản, 
       }),
     ).toThrow(/giao nhau/i);
 
-    // 4. Bác sĩ nghỉ đột xuất 09:00–11:00 ngày 2026-12-25 -> tự động APPROVED và chuyển đúng 4 slot trong khung giờ đó sang BLOCKED (TC-06, BR-13)
+    // 4. Bác sĩ nghỉ đột xuất 09:00–11:00 ngày testWorkDate -> tự động APPROVED và chuyển đúng 4 slot trong khung giờ đó sang BLOCKED (TC-06, BR-13)
     const emergencyLeave = createFallbackAdminLeave({
       doctorId: 1,
       leaveType: 'EMERGENCY',
-      startDateTime: '2026-12-25T09:00',
-      endDateTime: '2026-12-25T11:00',
+      startDateTime: `${testWorkDate}T09:00`,
+      endDateTime: `${testWorkDate}T11:00`,
       reason: 'Hội chẩn cấp cứu liên viện đột xuất',
     });
     expect(emergencyLeave.status).toBe('APPROVED');

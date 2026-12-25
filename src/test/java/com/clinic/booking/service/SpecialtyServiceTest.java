@@ -74,7 +74,7 @@ class SpecialtyServiceTest {
 
         when(specialtyRepository.existsByCodeIgnoreCase("NEUROLOGY")).thenReturn(false);
         when(specialtyRepository.existsByNameIgnoreCase("Thần kinh")).thenReturn(false);
-        when(specialtyRepository.save(any(Specialty.class))).thenAnswer(inv -> {
+        when(specialtyRepository.saveAndFlush(any(Specialty.class))).thenAnswer(inv -> {
             Specialty s = inv.getArgument(0);
             s.setId(99L);
             return s;
@@ -187,7 +187,7 @@ class SpecialtyServiceTest {
 
         when(specialtyRepository.findById(4L)).thenReturn(Optional.of(dermatology));
         when(specialtyRepository.countUpcomingAppointmentsBySpecialtyId(eq(4L), any(), any())).thenReturn(0L);
-        when(specialtyRepository.save(any(Specialty.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(specialtyRepository.saveAndFlush(any(Specialty.class))).thenAnswer(inv -> inv.getArgument(0));
         when(doctorRepository.countBySpecialtyId(4L)).thenReturn(1L);
         when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
 

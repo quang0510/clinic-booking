@@ -16,7 +16,13 @@ import type {
   RegisterResponse,
   StoredSession,
 } from '../types/auth';
-import { clearSession, loadSession, saveSessionFromAuthResponse } from '../utils/storage';
+import {
+  clearSession,
+  loadSession,
+  saveSessionFromAuthResponse,
+  SESSION_STORAGE_KEY,
+  updateStoredUserFullName,
+} from '../utils/storage';
 
 export interface AuthContextValue {
   session: StoredSession | null;
@@ -25,6 +31,7 @@ export interface AuthContextValue {
   sessionExpiredNotice: string | null;
   login: (payload: LoginRequest) => Promise<AuthResponse>;
   completeOAuth2Login: (response: AuthResponse) => void;
+  updateUserFullName: (fullName: string) => void;
   register: (payload: RegisterRequest) => Promise<RegisterResponse>;
   logout: () => Promise<void>;
   clearSessionExpiredNotice: () => void;
@@ -54,6 +61,24 @@ export function AuthProvider({ children }: AuthProviderProps) {
         );
       },
     });
+    return () => {
+      registerAuthInterceptorHandlers({});
+    };
+  }, []);
+
+  useEffect(() => {
+    function handleStorageSync(event: StorageEvent) {
+      if (event.key !== SESSION_STORAGE_KEY) return;
+      const latest = loadSession();
+      setSession(latest);
+      if (latest) {
+        setSessionExpiredNotice(null);
+      }
+    }
+    window.addEventListener('storage', handleStorageSync);
+    return () => {
+      window.removeEventListener('storage', handleStorageSync);
+    };
   }, []);
 
   const login = useCallback(async (payload: LoginRequest): Promise<AuthResponse> => {
@@ -71,6 +96,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
     const nextSession = saveSessionFromAuthResponse(response);
     setSession(nextSession);
     setSessionExpiredNotice(null);
+  }, []);
+
+  const updateUserFullName = useCallback((fullName: string): void => {
+    const updated = updateStoredUserFullName(fullName);
+    if (updated) {
+      setSession(updated);
+    }
   }, []);
 
   const register = useCallback(async (payload: RegisterRequest): Promise<RegisterResponse> => {
@@ -107,11 +139,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
       sessionExpiredNotice,
       login,
       completeOAuth2Login,
+      updateUserFullName,
       register,
       logout,
       clearSessionExpiredNotice,
     }),
-    [session, sessionExpiredNotice, login, completeOAuth2Login, register, logout, clearSessionExpiredNotice],
+    [
+      session,
+      sessionExpiredNotice,
+      login,
+      completeOAuth2Login,
+      updateUserFullName,
+      register,
+      logout,
+      clearSessionExpiredNotice,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

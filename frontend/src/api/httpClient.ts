@@ -49,7 +49,9 @@ function isAuthBypassUrl(url?: string): boolean {
     url.includes('/auth/login') ||
     url.includes('/auth/register') ||
     url.includes('/auth/refresh') ||
-    url.includes('/auth/logout')
+    url.includes('/auth/logout') ||
+    url.includes('/auth/forgot-password') ||
+    url.includes('/auth/reset-password')
   );
 }
 
@@ -87,10 +89,10 @@ httpClient.interceptors.response.use(
 
     const currentSession = loadSession();
     if (!currentSession) {
-      handlers.onSessionExpired?.();
       return Promise.reject(error);
     }
 
+    const failedAccessToken = currentSession.accessToken;
     originalRequest._retry = true;
 
     try {
@@ -104,6 +106,12 @@ httpClient.interceptors.response.use(
       originalRequest.headers.Authorization = `Bearer ${refreshed.accessToken}`;
       return httpClient(originalRequest);
     } catch (refreshError) {
+      // Tránh xóa đè phiên mới nếu một tab khác vừa đăng nhập / làm mới thành công
+      const latestSession = loadSession();
+      if (latestSession && latestSession.accessToken !== failedAccessToken) {
+        originalRequest.headers.Authorization = `Bearer ${latestSession.accessToken}`;
+        return httpClient(originalRequest);
+      }
       clearSession();
       handlers.onSessionExpired?.();
       return Promise.reject(refreshError);

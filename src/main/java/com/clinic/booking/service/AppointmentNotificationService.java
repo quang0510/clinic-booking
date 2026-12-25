@@ -9,19 +9,20 @@ import com.clinic.booking.entity.Role;
 import com.clinic.booking.entity.TimeSlot;
 import com.clinic.booking.entity.User;
 import com.clinic.booking.repository.NotificationRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.format.DateTimeFormatter;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AppointmentNotificationService {
 
     public static final String TYPE_APPOINTMENT_CREATED = "APPOINTMENT_CREATED";
@@ -38,12 +39,31 @@ public class AppointmentNotificationService {
 
     private final NotificationRepository notificationRepository;
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
+    private final AsyncEmailDispatcher asyncEmailDispatcher;
 
     @Value("${app.mail.from:no-reply@clinic.local}")
     private String fromAddress;
 
     @Value("${app.mail.enabled:false}")
     private boolean mailEnabled;
+
+    public AppointmentNotificationService(
+            NotificationRepository notificationRepository,
+            ObjectProvider<JavaMailSender> mailSenderProvider
+    ) {
+        this(notificationRepository, mailSenderProvider, null);
+    }
+
+    @Autowired
+    public AppointmentNotificationService(
+            NotificationRepository notificationRepository,
+            ObjectProvider<JavaMailSender> mailSenderProvider,
+            AsyncEmailDispatcher asyncEmailDispatcher
+    ) {
+        this.notificationRepository = notificationRepository;
+        this.mailSenderProvider = mailSenderProvider;
+        this.asyncEmailDispatcher = asyncEmailDispatcher;
+    }
 
     /**
      * Gửi thông báo In-app & Email xác nhận đã tiếp nhận / xác nhận đặt lịch (FR-BOK-01, FR-NOT-01).
@@ -61,12 +81,8 @@ public class AppointmentNotificationService {
         TimeSlot slot = appointment.getTimeSlot();
         String slotDate = slot.getSlotDate().format(DATE_FMT);
         String slotTime = slot.getStartTime().format(TIME_FMT) + " - " + slot.getEndTime().format(TIME_FMT);
-        String doctorTitle = appointment.getDoctor().getTitle() != null ? appointment.getDoctor().getTitle().trim() : "";
-        String doctorFullName = appointment.getDoctor().getUser().getFullName();
-        String doctorDisplay = doctorTitle.isEmpty() ? doctorFullName : doctorTitle + " " + doctorFullName;
-        String roomInfo = appointment.getDoctor().getRoomNumber() != null && !appointment.getDoctor().getRoomNumber().isBlank()
-                ? appointment.getDoctor().getRoomNumber()
-                : "Đang cập nhật";
+        String doctorDisplay = formatDoctorDisplay(appointment.getDoctor());
+        String roomInfo = resolveRoomInfo(appointment.getDoctor());
 
         boolean confirmed = appointment.getStatus() == AppointmentStatus.CONFIRMED;
         String type = confirmed ? TYPE_APPOINTMENT_CONFIRMED : TYPE_APPOINTMENT_CREATED;
@@ -102,17 +118,7 @@ public class AppointmentNotificationService {
                 statusNote
         );
 
-        NotificationEmailStatus emailStatus = sendEmailSafe(patientUser.getEmail(), title, message);
-        Notification notification = Notification.builder()
-                .user(patientUser)
-                .appointment(appointment)
-                .type(type)
-                .title(title)
-                .message(message)
-                .isRead(false)
-                .emailStatus(emailStatus)
-                .build();
-        notificationRepository.save(notification);
+        saveNotificationWithEmail(patientUser, appointment, type, title, message);
     }
 
     /**
@@ -132,9 +138,7 @@ public class AppointmentNotificationService {
         TimeSlot slot = appointment.getTimeSlot();
         String slotDate = slot.getSlotDate().format(DATE_FMT);
         String slotTime = slot.getStartTime().format(TIME_FMT) + " - " + slot.getEndTime().format(TIME_FMT);
-        String doctorTitle = appointment.getDoctor().getTitle() != null ? appointment.getDoctor().getTitle().trim() : "";
-        String doctorFullName = appointment.getDoctor().getUser().getFullName();
-        String doctorDisplay = doctorTitle.isEmpty() ? doctorFullName : doctorTitle + " " + doctorFullName;
+        String doctorDisplay = formatDoctorDisplay(appointment.getDoctor());
         String cancelledByLabel = actorRole == Role.RECEPTIONIST ? "Lễ tân phòng khám" : "Bệnh nhân";
         String reason = appointment.getCancelReason() != null ? appointment.getCancelReason() : "Không nêu lý do";
 
@@ -166,16 +170,7 @@ public class AppointmentNotificationService {
                     reason
             );
 
-            NotificationEmailStatus emailStatus = sendEmailSafe(patientUser.getEmail(), title, message);
-            notificationRepository.save(Notification.builder()
-                    .user(patientUser)
-                    .appointment(appointment)
-                    .type(TYPE_APPOINTMENT_CANCELLED)
-                    .title(title)
-                    .message(message)
-                    .isRead(false)
-                    .emailStatus(emailStatus)
-                    .build());
+            saveNotificationWithEmail(patientUser, appointment, TYPE_APPOINTMENT_CANCELLED, title, message);
         }
 
         User doctorUser = appointment.getDoctor().getUser();
@@ -227,12 +222,8 @@ public class AppointmentNotificationService {
         String newDate = newSlot.getSlotDate().format(DATE_FMT);
         String newTime = newSlot.getStartTime().format(TIME_FMT) + " - " + newSlot.getEndTime().format(TIME_FMT);
 
-        String newDoctorTitle = appointment.getDoctor().getTitle() != null ? appointment.getDoctor().getTitle().trim() : "";
-        String newDoctorFullName = appointment.getDoctor().getUser().getFullName();
-        String newDoctorDisplay = newDoctorTitle.isEmpty() ? newDoctorFullName : newDoctorTitle + " " + newDoctorFullName;
-        String roomInfo = appointment.getDoctor().getRoomNumber() != null && !appointment.getDoctor().getRoomNumber().isBlank()
-                ? appointment.getDoctor().getRoomNumber()
-                : "Đang cập nhật";
+        String newDoctorDisplay = formatDoctorDisplay(appointment.getDoctor());
+        String roomInfo = resolveRoomInfo(appointment.getDoctor());
         String rescheduledByLabel = actorRole == Role.RECEPTIONIST ? "Lễ tân phòng khám" : "Bệnh nhân";
         String reasonLine = (reason != null && !reason.isBlank()) ? reason.trim() : "Không nêu lý do";
         String statusNote = appointment.getStatus() == AppointmentStatus.CONFIRMED
@@ -273,16 +264,7 @@ public class AppointmentNotificationService {
                     statusNote
             );
 
-            NotificationEmailStatus emailStatus = sendEmailSafe(patientUser.getEmail(), title, message);
-            notificationRepository.save(Notification.builder()
-                    .user(patientUser)
-                    .appointment(appointment)
-                    .type(TYPE_APPOINTMENT_RESCHEDULED)
-                    .title(title)
-                    .message(message)
-                    .isRead(false)
-                    .emailStatus(emailStatus)
-                    .build());
+            saveNotificationWithEmail(patientUser, appointment, TYPE_APPOINTMENT_RESCHEDULED, title, message);
         }
 
         User oldDoctorUser = oldDoctor != null ? oldDoctor.getUser() : null;
@@ -330,12 +312,8 @@ public class AppointmentNotificationService {
         TimeSlot slot = appointment.getTimeSlot();
         String slotDate = slot.getSlotDate().format(DATE_FMT);
         String slotTime = slot.getStartTime().format(TIME_FMT) + " - " + slot.getEndTime().format(TIME_FMT);
-        String doctorTitle = appointment.getDoctor().getTitle() != null ? appointment.getDoctor().getTitle().trim() : "";
-        String doctorFullName = appointment.getDoctor().getUser().getFullName();
-        String doctorDisplay = doctorTitle.isEmpty() ? doctorFullName : doctorTitle + " " + doctorFullName;
-        String roomInfo = appointment.getDoctor().getRoomNumber() != null && !appointment.getDoctor().getRoomNumber().isBlank()
-                ? appointment.getDoctor().getRoomNumber()
-                : "Đang cập nhật";
+        String doctorDisplay = formatDoctorDisplay(appointment.getDoctor());
+        String roomInfo = resolveRoomInfo(appointment.getDoctor());
 
         String title = "Lịch khám " + appointment.getAppointmentCode() + " đã được xác nhận";
         String message = """
@@ -361,16 +339,7 @@ public class AppointmentNotificationService {
                 slotDate
         );
 
-        NotificationEmailStatus emailStatus = sendEmailSafe(patientUser.getEmail(), title, message);
-        notificationRepository.save(Notification.builder()
-                .user(patientUser)
-                .appointment(appointment)
-                .type(TYPE_APPOINTMENT_CONFIRMED)
-                .title(title)
-                .message(message)
-                .isRead(false)
-                .emailStatus(emailStatus)
-                .build());
+        saveNotificationWithEmail(patientUser, appointment, TYPE_APPOINTMENT_CONFIRMED, title, message);
     }
 
     /**
@@ -389,9 +358,7 @@ public class AppointmentNotificationService {
         TimeSlot slot = appointment.getTimeSlot();
         String slotDate = slot.getSlotDate().format(DATE_FMT);
         String slotTime = slot.getStartTime().format(TIME_FMT) + " - " + slot.getEndTime().format(TIME_FMT);
-        String doctorTitle = appointment.getDoctor().getTitle() != null ? appointment.getDoctor().getTitle().trim() : "";
-        String doctorFullName = appointment.getDoctor().getUser().getFullName();
-        String doctorDisplay = doctorTitle.isEmpty() ? doctorFullName : doctorTitle + " " + doctorFullName;
+        String doctorDisplay = formatDoctorDisplay(appointment.getDoctor());
         String reason = appointment.getRejectReason() != null ? appointment.getRejectReason() : "Không nêu lý do";
 
         String title = "Lịch khám " + appointment.getAppointmentCode() + " không được xác nhận";
@@ -418,16 +385,7 @@ public class AppointmentNotificationService {
                 reason
         );
 
-        NotificationEmailStatus emailStatus = sendEmailSafe(patientUser.getEmail(), title, message);
-        notificationRepository.save(Notification.builder()
-                .user(patientUser)
-                .appointment(appointment)
-                .type(TYPE_APPOINTMENT_REJECTED)
-                .title(title)
-                .message(message)
-                .isRead(false)
-                .emailStatus(emailStatus)
-                .build());
+        saveNotificationWithEmail(patientUser, appointment, TYPE_APPOINTMENT_REJECTED, title, message);
     }
 
     /**
@@ -458,7 +416,7 @@ public class AppointmentNotificationService {
                 lateSuffix,
                 slotTime,
                 queueLabel,
-                appointment.getDoctor().getRoomNumber() != null ? appointment.getDoctor().getRoomNumber() : "Đang cập nhật"
+                resolveRoomInfo(appointment.getDoctor())
         );
 
         notificationRepository.save(Notification.builder()
@@ -486,9 +444,7 @@ public class AppointmentNotificationService {
 
         TimeSlot slot = appointment.getTimeSlot();
         String slotDate = slot.getSlotDate().format(DATE_FMT);
-        String doctorTitle = appointment.getDoctor().getTitle() != null ? appointment.getDoctor().getTitle().trim() : "";
-        String doctorFullName = appointment.getDoctor().getUser().getFullName();
-        String doctorDisplay = doctorTitle.isEmpty() ? doctorFullName : doctorTitle + " " + doctorFullName;
+        String doctorDisplay = formatDoctorDisplay(appointment.getDoctor());
 
         String title = "Buổi khám " + appointment.getAppointmentCode() + " đã hoàn thành";
         String message = """
@@ -506,16 +462,7 @@ public class AppointmentNotificationService {
                 appointment.getDoctor().getSpecialty().getName()
         );
 
-        NotificationEmailStatus emailStatus = sendEmailSafe(patientUser.getEmail(), title, message);
-        notificationRepository.save(Notification.builder()
-                .user(patientUser)
-                .appointment(appointment)
-                .type(TYPE_APPOINTMENT_COMPLETED)
-                .title(title)
-                .message(message)
-                .isRead(false)
-                .emailStatus(emailStatus)
-                .build());
+        saveNotificationWithEmail(patientUser, appointment, TYPE_APPOINTMENT_COMPLETED, title, message);
     }
 
     /**
@@ -556,16 +503,60 @@ public class AppointmentNotificationService {
                 sourceNote
         );
 
-        NotificationEmailStatus emailStatus = sendEmailSafe(patientUser.getEmail(), title, message);
-        notificationRepository.save(Notification.builder()
-                .user(patientUser)
+        saveNotificationWithEmail(patientUser, appointment, TYPE_APPOINTMENT_NO_SHOW, title, message);
+    }
+
+    private void saveNotificationWithEmail(
+            User recipient,
+            Appointment appointment,
+            String type,
+            String title,
+            String message
+    ) {
+        boolean deferAsync = asyncEmailDispatcher != null
+                && TransactionSynchronizationManager.isActualTransactionActive();
+        String email = recipient.getEmail();
+
+        NotificationEmailStatus emailStatus;
+        if (deferAsync) {
+            emailStatus = (email != null && !email.isBlank() && mailEnabled && mailSenderProvider.getIfAvailable() != null)
+                    ? NotificationEmailStatus.PENDING
+                    : NotificationEmailStatus.SKIPPED;
+        } else {
+            emailStatus = sendEmailSafe(email, title, message);
+        }
+
+        Notification saved = notificationRepository.save(Notification.builder()
+                .user(recipient)
                 .appointment(appointment)
-                .type(TYPE_APPOINTMENT_NO_SHOW)
+                .type(type)
                 .title(title)
                 .message(message)
                 .isRead(false)
                 .emailStatus(emailStatus)
                 .build());
+
+        if (deferAsync && emailStatus == NotificationEmailStatus.PENDING) {
+            Long notificationId = saved != null ? saved.getId() : null;
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    asyncEmailDispatcher.sendAndUpdateNotificationStatus(notificationId, email, title, message);
+                }
+            });
+        }
+    }
+
+    private String formatDoctorDisplay(Doctor doctor) {
+        String doctorTitle = doctor.getTitle() != null ? doctor.getTitle().trim() : "";
+        String doctorFullName = doctor.getUser() != null ? doctor.getUser().getFullName() : "";
+        return doctorTitle.isEmpty() ? doctorFullName : doctorTitle + " " + doctorFullName;
+    }
+
+    private String resolveRoomInfo(Doctor doctor) {
+        return doctor.getRoomNumber() != null && !doctor.getRoomNumber().isBlank()
+                ? doctor.getRoomNumber()
+                : "Đang cập nhật";
     }
 
     private NotificationEmailStatus sendEmailSafe(String toEmail, String subject, String text) {

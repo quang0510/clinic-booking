@@ -17,6 +17,7 @@ import { HomePage } from '../pages/public/HomePage';
 import { LoginPage } from '../pages/public/LoginPage';
 import { OAuth2CallbackPage } from '../pages/public/OAuth2CallbackPage';
 import { RegisterPage } from '../pages/public/RegisterPage';
+import { ResetPasswordPage } from '../pages/public/ResetPasswordPage';
 import { ReceptionistDeskPage } from '../pages/receptionist/ReceptionistDeskPage';
 import { ProtectedRoute } from './ProtectedRoute';
 
@@ -30,6 +31,8 @@ export function AppRouter() {
         <Route path="/auth/login" element={<LoginPage />} />
         <Route path="/auth/register" element={<RegisterPage />} />
         <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/auth/oauth2/callback" element={<OAuth2CallbackPage />} />
 
         {/* Patient screens: SCR-03, SCR-04, SCR-05 */}
@@ -57,8 +60,8 @@ export function AppRouter() {
           <Route path="/doctor/emr/:appointmentId" element={<DoctorEmrPage />} />
         </Route>
 
-        {/* Admin screens: SCR-10, SCR-11 */}
-        <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>
+        {/* Admin & Receptionist operational/reporting screens: SCR-10, SCR-11 (SRS Table 5.1.1 & 5.5.2) */}
+        <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'RECEPTIONIST']} />}>
           <Route path="/admin/management" element={<AdminManagementPage />} />
           <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
         </Route>

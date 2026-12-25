@@ -1,6 +1,6 @@
 import type { AuthResponse, StoredSession } from '../types/auth';
 
-const SESSION_STORAGE_KEY = 'cabs_auth_session';
+export const SESSION_STORAGE_KEY = 'cabs_auth_session';
 
 export function loadSession(): StoredSession | null {
   try {
@@ -24,12 +24,28 @@ export function loadSession(): StoredSession | null {
 export function saveSessionFromAuthResponse(response: AuthResponse): StoredSession {
   const session: StoredSession = {
     accessToken: response.accessToken,
-    refreshToken: response.refreshToken,
+    refreshToken: response.refreshToken ?? '',
     expiresAt: Date.now() + response.expiresIn * 1000,
     user: response.user,
   };
   window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
   return session;
+}
+
+export function updateStoredUserFullName(fullName: string): StoredSession | null {
+  const current = loadSession();
+  if (!current) return null;
+  const trimmed = fullName.trim();
+  if (!trimmed || trimmed === current.user.fullName) return current;
+  const next: StoredSession = {
+    ...current,
+    user: {
+      ...current.user,
+      fullName: trimmed,
+    },
+  };
+  window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(next));
+  return next;
 }
 
 export function clearSession(): void {

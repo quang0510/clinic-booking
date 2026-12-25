@@ -81,6 +81,10 @@ export function NotificationBell() {
       }
     }
     setOpen(false);
+    if (user?.role === 'DOCTOR' && item.appointmentId) {
+      navigate(`/doctor/emr/${item.appointmentId}`);
+      return;
+    }
     const targetRoute = user ? ROLE_DEFAULT_ROUTES[user.role] : '/notifications';
     navigate(targetRoute);
   }
@@ -92,6 +96,8 @@ export function NotificationBell() {
       await notificationApi.markAllAsRead();
       setItems((prev) => prev.map((item) => ({ ...item, isRead: true })));
       setUnreadCount(0);
+    } catch {
+      // Giữ nguyên danh sách chưa đọc nếu API gặp lỗi mạng
     } finally {
       setMarkingAll(false);
     }

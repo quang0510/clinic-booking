@@ -21,11 +21,12 @@ import type {
 } from '../types/patient';
 import { httpClient } from './httpClient';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 function shouldUseFallback(error: unknown): boolean {
   if (!axios.isAxiosError(error)) return false;
   if (!error.response) return true;
-  const status = error.response.status;
-  return status === 404 || status === 405 || status === 501;
+  return error.response.status === 501;
 }
 
 function unwrapList<T>(raw: T[] | { content?: T[]; items?: T[] }): T[] {
@@ -47,7 +48,7 @@ export const patientApi = {
       if (payload.symptoms?.trim()) {
         body.symptoms = payload.symptoms.trim();
       }
-      if (payload.aiSessionId?.trim()) {
+      if (payload.aiSessionId?.trim() && UUID_REGEX.test(payload.aiSessionId.trim())) {
         body.aiSessionId = payload.aiSessionId.trim();
       }
 
@@ -63,7 +64,7 @@ export const patientApi = {
 
   async getMyAppointments(status?: AppointmentStatus): Promise<DataResult<AppointmentItem[]>> {
     try {
-      const params: Record<string, string> = {};
+      const params: Record<string, string | number> = { page: 0, size: 100 };
       if (status) params.status = status;
 
       const { data } = await httpClient.get<
@@ -162,7 +163,7 @@ export const patientApi = {
         : '/patients/me/medical-records';
       const { data } = await httpClient.get<
         MedicalRecordDetail[] | { content?: MedicalRecordDetail[]; items?: MedicalRecordDetail[] }
-      >(endpoint);
+      >(endpoint, { params: { page: 0, size: 100 } });
       return { data: unwrapList(data), isFallback: false };
     } catch (error) {
       if (shouldUseFallback(error)) {

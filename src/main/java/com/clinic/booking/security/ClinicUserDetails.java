@@ -25,6 +25,7 @@ public class ClinicUserDetails implements UserDetails {
     private final Role role;
     private final UserStatus status;
     private final LocalDateTime lockedUntil;
+    private final LocalDateTime tokensValidAfter;
     private final Collection<? extends GrantedAuthority> authorities;
 
     public ClinicUserDetails(User user) {
@@ -35,6 +36,7 @@ public class ClinicUserDetails implements UserDetails {
         this.role = user.getRole();
         this.status = user.getStatus();
         this.lockedUntil = user.getLockedUntil();
+        this.tokensValidAfter = user.getTokensValidAfter();
         this.authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
     }
 

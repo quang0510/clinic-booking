@@ -1,16 +1,19 @@
 package com.clinic.booking.security;
 
+import com.clinic.booking.config.TimeConfig;
 import com.clinic.booking.entity.Role;
 import com.clinic.booking.entity.User;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
@@ -21,15 +24,23 @@ public class JwtService {
     public static final String CLAIM_USER_ID = "userId";
     public static final String CLAIM_ROLE = "role";
     public static final String CLAIM_TOKEN_TYPE = "tokenType";
+    public static final String CLAIM_IAT_MS = "iatMs";
 
     private static final int MIN_SECRET_BYTES = 32;
 
     private final JwtProperties jwtProperties;
     private final SecretKey signingKey;
+    private final Clock clock;
 
     public JwtService(JwtProperties jwtProperties) {
+        this(jwtProperties, Clock.system(TimeConfig.CLINIC_ZONE));
+    }
+
+    @Autowired
+    public JwtService(JwtProperties jwtProperties, Clock clinicClock) {
         this.jwtProperties = jwtProperties;
         this.signingKey = buildSigningKey(jwtProperties.getSecret());
+        this.clock = clinicClock != null ? clinicClock : Clock.system(TimeConfig.CLINIC_ZONE);
     }
 
     public String generateAccessToken(User user) {
@@ -43,6 +54,7 @@ public class JwtService {
     public Claims parseClaims(String token) {
         return Jwts.parser()
                 .verifyWith(signingKey)
+                .clock(() -> Date.from(clock.instant()))
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
@@ -87,21 +99,51 @@ public class JwtService {
         return isTokenValid(token, userDetails, JwtTokenType.REFRESH);
     }
 
+    public boolean isClaimsValidForUser(Claims claims, UserDetails userDetails, JwtTokenType expectedType) {
+        if (claims == null || userDetails == null) {
+            return false;
+        }
+        String subject = claims.getSubject();
+        String tokenType = claims.get(CLAIM_TOKEN_TYPE, String.class);
+        Date expiration = claims.getExpiration();
+        if (subject == null
+                || !subject.equalsIgnoreCase(userDetails.getUsername())
+                || !expectedType.name().equals(tokenType)
+                || expiration == null
+                || !expiration.toInstant().isAfter(clock.instant())) {
+            return false;
+        }
+
+        if (userDetails instanceof ClinicUserDetails clinicUser && clinicUser.getTokensValidAfter() != null) {
+            long validAfterMs = clinicUser.getTokensValidAfter()
+                    .atZone(TimeConfig.CLINIC_ZONE)
+                    .toInstant()
+                    .toEpochMilli();
+            Object iatMsObj = claims.get(CLAIM_IAT_MS);
+            long tokenIssuedAtMs;
+            if (iatMsObj instanceof Number num) {
+                tokenIssuedAtMs = num.longValue();
+            } else {
+                Date issuedAt = claims.getIssuedAt();
+                if (issuedAt == null) {
+                    return false;
+                }
+                tokenIssuedAtMs = issuedAt.toInstant().toEpochMilli();
+            }
+            if (tokenIssuedAtMs < validAfterMs) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public boolean isTokenValid(String token, UserDetails userDetails, JwtTokenType expectedType) {
         if (token == null || token.isBlank() || userDetails == null) {
             return false;
         }
         try {
             Claims claims = parseClaims(token);
-            String subject = claims.getSubject();
-            String tokenType = claims.get(CLAIM_TOKEN_TYPE, String.class);
-            Date expiration = claims.getExpiration();
-
-            return subject != null
-                    && subject.equalsIgnoreCase(userDetails.getUsername())
-                    && expectedType.name().equals(tokenType)
-                    && expiration != null
-                    && expiration.toInstant().isAfter(Instant.now());
+            return isClaimsValidForUser(claims, userDetails, expectedType);
         } catch (JwtException | IllegalArgumentException ex) {
             return false;
         }
@@ -119,7 +161,17 @@ public class JwtService {
         if (user == null || user.getEmail() == null || user.getRole() == null) {
             throw new IllegalArgumentException("User, email, and role must not be null when generating JWT.");
         }
-        Instant now = Instant.now();
+        Instant now = clock.instant();
+        long iatMs = now.toEpochMilli();
+        if (user.getTokensValidAfter() != null) {
+            long validAfterMs = user.getTokensValidAfter()
+                    .atZone(TimeConfig.CLINIC_ZONE)
+                    .toInstant()
+                    .toEpochMilli();
+            if (iatMs < validAfterMs) {
+                iatMs = validAfterMs;
+            }
+        }
         Instant expiry = now.plusMillis(expirationMs);
 
         return Jwts.builder()
@@ -128,6 +180,7 @@ public class JwtService {
                 .claim(CLAIM_USER_ID, user.getId())
                 .claim(CLAIM_ROLE, user.getRole().name())
                 .claim(CLAIM_TOKEN_TYPE, tokenType.name())
+                .claim(CLAIM_IAT_MS, iatMs)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiry))
                 .signWith(signingKey, Jwts.SIG.HS256)

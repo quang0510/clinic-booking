@@ -50,11 +50,15 @@ public record AppointmentResponse(
         LocalDateTime checkedInAt,
         LocalDateTime completedAt,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        Boolean isWalkIn,
+        Boolean hasMedicalRecord,
+        Boolean isLockedAfter24h,
+        AppointmentPatientSummary patient
 ) {
 
     public static AppointmentResponse from(Appointment appointment) {
-        return from(appointment, false, false, null);
+        return from(appointment, false, false, null, false, false, false, null);
     }
 
     public static AppointmentResponse from(
@@ -63,6 +67,19 @@ public record AppointmentResponse(
             boolean canReschedule,
             String actionBlockedReason
     ) {
+        return from(appointment, canCancel, canReschedule, actionBlockedReason, false, false, false, null);
+    }
+
+    public static AppointmentResponse from(
+            Appointment appointment,
+            boolean canCancel,
+            boolean canReschedule,
+            String actionBlockedReason,
+            boolean hasMedicalRecord,
+            boolean isLockedAfter24h,
+            boolean includeClinicalPatientDetails,
+            LocalDate today
+    ) {
         Patient patient = appointment.getPatient();
         Doctor doctor = appointment.getDoctor();
         TimeSlot slot = appointment.getTimeSlot();
@@ -70,6 +87,7 @@ public record AppointmentResponse(
         String title = doctor.getTitle() != null ? doctor.getTitle().trim() : "";
         String fullName = doctor.getUser() != null ? doctor.getUser().getFullName() : "";
         String doctorDisplayName = title.isEmpty() ? fullName : title + " " + fullName;
+        boolean walkIn = patient != null && patient.getUser() == null;
 
         return new AppointmentResponse(
                 appointment.getId(),
@@ -107,7 +125,11 @@ public record AppointmentResponse(
                 appointment.getCheckedInAt(),
                 appointment.getCompletedAt(),
                 appointment.getCreatedAt(),
-                appointment.getUpdatedAt()
+                appointment.getUpdatedAt(),
+                walkIn,
+                hasMedicalRecord,
+                isLockedAfter24h,
+                AppointmentPatientSummary.from(patient, includeClinicalPatientDetails, today)
         );
     }
 }

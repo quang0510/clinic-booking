@@ -39,21 +39,36 @@ public class DoctorScheduleController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'RECEPTIONIST', 'DOCTOR')")
-    @Operation(summary = "Xem danh sách ca làm việc kèm lưới khung giờ khám (FR-SCH-01)")
+    @Operation(summary = "Xem danh sách ca làm việc kèm lưới khung giờ khám (FR-SCH-01; DOCTOR chỉ xem lịch của chính mình)")
     public ResponseEntity<List<DoctorScheduleResponse>> listSchedules(
             @RequestParam(required = false) Long doctorId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate workDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal ClinicUserDetails currentUser
     ) {
-        return ResponseEntity.ok(doctorScheduleService.getSchedules(doctorId, workDate, fromDate, toDate));
+        return ResponseEntity.ok(doctorScheduleService.getSchedules(
+                doctorId,
+                workDate,
+                fromDate,
+                toDate,
+                currentUser != null ? currentUser.getId() : null,
+                currentUser != null ? currentUser.getRole() : null
+        ));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'RECEPTIONIST', 'DOCTOR')")
-    @Operation(summary = "Xem chi tiết một ca làm việc và danh sách khung giờ khám")
-    public ResponseEntity<DoctorScheduleResponse> getScheduleById(@PathVariable Long id) {
-        return ResponseEntity.ok(doctorScheduleService.getScheduleById(id));
+    @Operation(summary = "Xem chi tiết một ca làm việc và danh sách khung giờ khám (DOCTOR chỉ xem ca của chính mình)")
+    public ResponseEntity<DoctorScheduleResponse> getScheduleById(
+            @PathVariable Long id,
+            @AuthenticationPrincipal ClinicUserDetails currentUser
+    ) {
+        return ResponseEntity.ok(doctorScheduleService.getScheduleById(
+                id,
+                currentUser != null ? currentUser.getId() : null,
+                currentUser != null ? currentUser.getRole() : null
+        ));
     }
 
     @PostMapping
@@ -93,10 +108,6 @@ public class DoctorScheduleController {
     }
 
     private String extractClientIp(HttpServletRequest request) {
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if (forwardedFor != null && !forwardedFor.isBlank()) {
-            return forwardedFor.split(",")[0].trim();
-        }
         return request.getRemoteAddr();
     }
 }

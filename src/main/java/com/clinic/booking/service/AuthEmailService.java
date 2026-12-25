@@ -45,7 +45,7 @@ public class AuthEmailService {
 
     @Async
     public void sendPasswordResetEmail(String toEmail, String fullName, String rawToken) {
-        String resetUrl = frontendBaseUrl + "/reset-password?token=" + rawToken;
+        String resetUrl = frontendBaseUrl + "/auth/reset-password?token=" + rawToken;
         String subject = "Yêu cầu đặt lại mật khẩu — Hệ thống Đặt lịch Phòng khám (CABS)";
         String body = """
                 Xin chào %s,

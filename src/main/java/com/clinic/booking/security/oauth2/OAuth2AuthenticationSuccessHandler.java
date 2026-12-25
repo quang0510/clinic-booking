@@ -8,6 +8,7 @@ import com.clinic.booking.security.JwtService;
 import com.clinic.booking.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpHeaders;
@@ -23,6 +24,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
+@Slf4j
 @Component
 public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
 
@@ -55,7 +57,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         authorizationRequestRepository.removeAuthorizationRequestCookies(request, response);
 
         if (!(authentication instanceof OAuth2AuthenticationToken oauthToken)) {
-            redirectWithError(response, "Phiên xác thực OAuth2 không hợp lệ.");
+            redirectWithError(request, response, "Phiên xác thực OAuth2 không hợp lệ.");
             return;
         }
 
@@ -66,13 +68,15 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             String providerId = extractProviderId(provider, oauthUser);
             String email = oauthUser.getAttribute("email");
             String fullName = oauthUser.getAttribute("name");
+            boolean emailVerified = extractEmailVerified(provider, oauthUser);
 
             AuthResponse authResponse = authService.authenticateOAuth2Patient(
                     provider,
                     providerId,
                     email,
                     fullName,
-                    extractClientIp(request)
+                    emailVerified,
+                    request.getRemoteAddr()
             );
 
             ResponseCookie refreshCookie = ResponseCookie.from(
@@ -87,9 +91,8 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
                     .build();
             response.addHeader(HttpHeaders.SET_COOKIE, refreshCookie.toString());
 
-            // Truyền token qua URL fragment (#) để không gửi lên server access log hay Referer header
+            // Không đưa refreshToken vào URL fragment — refreshToken chỉ giữ trong HttpOnly cookie
             String fragment = "accessToken=" + encode(authResponse.accessToken())
-                    + "&refreshToken=" + encode(authResponse.refreshToken())
                     + "&expiresIn=" + authResponse.expiresIn()
                     + "&userId=" + authResponse.user().id()
                     + "&fullName=" + encode(authResponse.user().fullName())
@@ -99,9 +102,10 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
 
             getRedirectStrategy().sendRedirect(request, response, frontendCallbackUrl + "#" + fragment);
         } catch (BusinessException ex) {
-            redirectWithError(response, ex.getMessage());
+            redirectWithError(request, response, ex.getMessage());
         } catch (RuntimeException ex) {
-            redirectWithError(response, "Không thể hoàn tất đăng nhập qua nhà cung cấp bên thứ ba.");
+            log.error("Unexpected OAuth2 login error: {}", ex.getMessage(), ex);
+            redirectWithError(request, response, "Không thể hoàn tất đăng nhập qua nhà cung cấp bên thứ ba.");
         }
     }
 
@@ -116,19 +120,27 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         return id != null ? String.valueOf(id) : oauthUser.getName();
     }
 
-    private void redirectWithError(HttpServletResponse response, String message) throws IOException {
-        response.sendRedirect(frontendCallbackUrl + "#error=" + encode(message));
+    private boolean extractEmailVerified(AuthProvider provider, OAuth2User oauthUser) {
+        Object verifiedAttr = oauthUser.getAttribute("email_verified");
+        if (verifiedAttr instanceof Boolean flag) {
+            return flag;
+        }
+        if (verifiedAttr instanceof String text) {
+            return Boolean.parseBoolean(text);
+        }
+        // Google OIDC luôn cung cấp email_verified; Facebook không trả cờ email_verified chuẩn OIDC nên không auto-link tài khoản LOCAL
+        return provider == AuthProvider.GOOGLE && Boolean.TRUE.equals(verifiedAttr);
+    }
+
+    private void redirectWithError(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            String message
+    ) throws IOException {
+        getRedirectStrategy().sendRedirect(request, response, frontendCallbackUrl + "#error=" + encode(message));
     }
 
     private String encode(String value) {
         return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
-    }
-
-    private String extractClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 }

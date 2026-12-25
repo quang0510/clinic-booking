@@ -2,39 +2,28 @@ package com.clinic.booking.repository;
 
 import com.clinic.booking.entity.DoctorLeave;
 import com.clinic.booking.entity.LeaveStatus;
-import com.clinic.booking.entity.LeaveType;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.lang.Nullable;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-public interface DoctorLeaveRepository extends JpaRepository<DoctorLeave, Long> {
+public interface DoctorLeaveRepository extends JpaRepository<DoctorLeave, Long>, JpaSpecificationExecutor<DoctorLeave> {
 
     @EntityGraph(attributePaths = {"doctor", "doctor.user", "doctor.specialty", "approvedBy"})
     Optional<DoctorLeave> findWithDetailsById(Long id);
 
+    @Override
     @EntityGraph(attributePaths = {"doctor", "doctor.user", "doctor.specialty", "approvedBy"})
-    @Query("""
-            SELECT dl FROM DoctorLeave dl
-            WHERE (:doctorId IS NULL OR dl.doctor.id = :doctorId)
-              AND (:status IS NULL OR dl.status = :status)
-              AND (:leaveType IS NULL OR dl.leaveType = :leaveType)
-              AND (:fromDateTime IS NULL OR dl.endDateTime >= :fromDateTime)
-              AND (:toDateTime IS NULL OR dl.startDateTime <= :toDateTime)
-            ORDER BY dl.createdAt DESC, dl.id DESC
-            """)
-    List<DoctorLeave> searchLeaves(
-            @Param("doctorId") Long doctorId,
-            @Param("status") LeaveStatus status,
-            @Param("leaveType") LeaveType leaveType,
-            @Param("fromDateTime") LocalDateTime fromDateTime,
-            @Param("toDateTime") LocalDateTime toDateTime
-    );
+    List<DoctorLeave> findAll(@Nullable Specification<DoctorLeave> spec, Sort sort);
 
     @Query("""
             SELECT dl FROM DoctorLeave dl

@@ -14,7 +14,9 @@ import com.clinic.booking.exception.ResourceNotFoundException;
 import com.clinic.booking.repository.PatientRepository;
 import com.clinic.booking.repository.RefreshTokenRepository;
 import com.clinic.booking.repository.UserRepository;
+import com.clinic.booking.util.SqlLikeUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -84,7 +86,7 @@ public class PatientManagementService {
     ) {
         validateDateOfBirth(request.dateOfBirth());
 
-        String normalizedFullName = request.fullName().trim();
+        String normalizedFullName = normalizeRequiredFullName(request.fullName());
         String normalizedPhone = request.phone().trim();
         String normalizedEmail = normalizeEmail(request.email());
 
@@ -114,7 +116,15 @@ public class PatientManagementService {
                     .authProvider(AuthProvider.LOCAL)
                     .failedLoginAttempts(0)
                     .build();
-            linkedUser = userRepository.save(newUser);
+            try {
+                linkedUser = userRepository.saveAndFlush(newUser);
+            } catch (DataIntegrityViolationException ex) {
+                throw new BusinessException(
+                        HttpStatus.CONFLICT,
+                        "EMAIL_ALREADY_EXISTS",
+                        "Email đã tồn tại trong hệ thống. Vui lòng mở hồ sơ bệnh nhân hiện có."
+                );
+            }
         }
 
         String patientCode = generateUniquePatientCode();
@@ -131,7 +141,7 @@ public class PatientManagementService {
                 .emergencyContactPhone(trimToNull(request.emergencyContactPhone()))
                 .build();
 
-        Patient savedPatient = patientRepository.save(patient);
+        Patient savedPatient = patientRepository.saveAndFlush(patient);
 
         User actor = actorUserId != null ? userRepository.findById(actorUserId).orElse(null) : null;
         systemAuditService.record(
@@ -163,7 +173,7 @@ public class PatientManagementService {
             patient.setGender(request.gender());
         }
 
-        String normalizedFullName = request.fullName().trim();
+        String normalizedFullName = normalizeRequiredFullName(request.fullName());
         String normalizedPhone = request.phone().trim();
         patient.setFullName(normalizedFullName);
         patient.setPhone(normalizedPhone);
@@ -184,7 +194,7 @@ public class PatientManagementService {
             userRepository.save(linkedUser);
         }
 
-        Patient savedPatient = patientRepository.save(patient);
+        Patient savedPatient = patientRepository.saveAndFlush(patient);
         User actor = actorUserId != null ? userRepository.findById(actorUserId).orElse(null) : null;
         systemAuditService.record(
                 actor,
@@ -288,7 +298,19 @@ public class PatientManagementService {
                     "Từ khóa tìm kiếm tối đa 100 ký tự."
             );
         }
-        return "%" + trimmed.toLowerCase(Locale.ROOT) + "%";
+        return SqlLikeUtils.toContainsPattern(trimmed);
+    }
+
+    private String normalizeRequiredFullName(String fullName) {
+        String trimmed = fullName == null ? "" : fullName.trim();
+        if (trimmed.length() < 2 || trimmed.length() > 100) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "VALIDATION_ERROR",
+                    "Họ và tên phải từ 2 đến 100 ký tự."
+            );
+        }
+        return trimmed;
     }
 
     private void validateDateOfBirth(LocalDate dateOfBirth) {
@@ -316,7 +338,10 @@ public class PatientManagementService {
     private String generateUniquePatientCode() {
         String datePart = LocalDate.now(clinicClock).format(PATIENT_CODE_DATE_FORMAT);
         String prefix = "PAT-" + datePart + "-";
-        long sequence = patientRepository.countByPatientCodeStartingWith(prefix) + 1;
+        Long seqValue = patientRepository.nextPatientCodeSequence();
+        long sequence = (seqValue != null && seqValue > 0)
+                ? seqValue
+                : patientRepository.countByPatientCodeStartingWith(prefix) + 1;
         String code = prefix + String.format("%04d", sequence);
         while (patientRepository.existsByPatientCode(code)) {
             sequence++;

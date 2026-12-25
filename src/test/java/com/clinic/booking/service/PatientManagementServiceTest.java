@@ -118,7 +118,7 @@ class PatientManagementServiceTest {
         when(userRepository.findById(2L)).thenReturn(Optional.of(receptionist));
         when(patientRepository.countByPatientCodeStartingWith("PAT-20261220-")).thenReturn(0L);
         when(patientRepository.existsByPatientCode("PAT-20261220-0001")).thenReturn(false);
-        when(patientRepository.save(any(Patient.class))).thenAnswer(inv -> {
+        when(patientRepository.saveAndFlush(any(Patient.class))).thenAnswer(inv -> {
             Patient p = inv.getArgument(0);
             p.setId(50L);
             return p;
@@ -223,7 +223,7 @@ class PatientManagementServiceTest {
                 .build();
 
         when(patientRepository.findWithUserById(1L)).thenReturn(Optional.of(patient));
-        when(patientRepository.save(any(Patient.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(patientRepository.saveAndFlush(any(Patient.class))).thenAnswer(inv -> inv.getArgument(0));
         when(userRepository.findById(2L)).thenReturn(Optional.empty());
 
         UpdateAdminPatientRequest request = new UpdateAdminPatientRequest(

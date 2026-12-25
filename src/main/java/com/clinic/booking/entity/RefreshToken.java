@@ -10,6 +10,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -57,6 +58,10 @@ public class RefreshToken {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    @Version
+    @Column(nullable = false)
+    private Long version;
+
     public boolean isExpired(LocalDateTime now) {
         return this.expiresAt != null && !this.expiresAt.isAfter(now);
     }
@@ -70,6 +75,9 @@ public class RefreshToken {
     protected void onCreate() {
         if (this.createdAt == null) {
             this.createdAt = LocalDateTime.now(CLINIC_ZONE);
+        }
+        if (this.version == null) {
+            this.version = 0L;
         }
     }
 }

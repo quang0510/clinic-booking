@@ -9,6 +9,7 @@ import com.clinic.booking.exception.BusinessException;
 import com.clinic.booking.exception.ResourceNotFoundException;
 import com.clinic.booking.repository.DoctorRepository;
 import com.clinic.booking.repository.TimeSlotRepository;
+import com.clinic.booking.util.SqlLikeUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -100,11 +101,12 @@ public class DoctorDirectoryService {
 
         int resolvedPage = page != null ? page : 0;
         int resolvedSize = size != null ? size : DEFAULT_PAGE_SIZE;
-        int fromIndex = resolvedPage * resolvedSize;
-        if (fromIndex >= filtered.size()) {
+        long fromIndexLong = (long) resolvedPage * resolvedSize;
+        if (fromIndexLong >= filtered.size()) {
             return new DoctorSearchResult(List.of(), totalCount);
         }
-        int toIndex = Math.min(fromIndex + resolvedSize, filtered.size());
+        int fromIndex = (int) fromIndexLong;
+        int toIndex = (int) Math.min(fromIndexLong + resolvedSize, filtered.size());
         return new DoctorSearchResult(filtered.subList(fromIndex, toIndex), totalCount);
     }
 
@@ -198,7 +200,7 @@ public class DoctorDirectoryService {
                     "Từ khóa tìm kiếm không được vượt quá 100 ký tự."
             );
         }
-        return trimmed;
+        return SqlLikeUtils.escapeLike(trimmed);
     }
 
     private void validatePagination(Integer page, Integer size) {

@@ -21,7 +21,7 @@ import { getClinicDateISO } from './dateTime';
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const VN_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
 export const STRONG_PASSWORD_REGEX =
-  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,64}$/;
+  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s]).{8,64}$/;
 export const SPECIALTY_CODE_REGEX = /^[A-Z0-9_]+$/;
 
 export interface PasswordRuleStatus {
@@ -38,7 +38,7 @@ export function evaluatePasswordRules(password: string): PasswordRuleStatus {
     hasUppercase: /[A-Z]/.test(password),
     hasLowercase: /[a-z]/.test(password),
     hasDigit: /\d/.test(password),
-    hasSpecialChar: /[^A-Za-z0-9]/.test(password),
+    hasSpecialChar: /[^A-Za-z0-9\s]/.test(password),
   };
 }
 
@@ -649,6 +649,15 @@ export function validateDoctorScheduleForm(
       errors.toDate = 'Vui lòng chọn ngày kết thúc khoảng lặp.';
     } else if (workDate && toDate < workDate) {
       errors.toDate = 'Ngày kết thúc không được nhỏ hơn ngày bắt đầu.';
+    } else if (workDate) {
+      const startMs = Date.parse(`${workDate}T00:00:00Z`);
+      const endMs = Date.parse(`${toDate}T00:00:00Z`);
+      if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+        const diffDays = Math.round((endMs - startMs) / (24 * 60 * 60 * 1000));
+        if (diffDays > 90) {
+          errors.toDate = 'Khoảng ngày tạo lịch lặp tối đa 90 ngày.';
+        }
+      }
     }
 
     if (!values.daysOfWeek || values.daysOfWeek.length === 0) {

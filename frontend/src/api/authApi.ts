@@ -41,6 +41,22 @@ export const authApi = {
     return data;
   },
 
+  async forgotPassword(email: string): Promise<MessageResponse> {
+    const { data } = await httpClient.post<MessageResponse>('/auth/forgot-password', {
+      email: email.trim(),
+    });
+    return data;
+  },
+
+  async resetPassword(payload: {
+    token: string;
+    newPassword: string;
+    confirmPassword: string;
+  }): Promise<MessageResponse> {
+    const { data } = await httpClient.post<MessageResponse>('/auth/reset-password', payload);
+    return data;
+  },
+
   async getOAuth2Providers(): Promise<OAuth2ProviderInfo[]> {
     const { data } = await httpClient.get<OAuth2ProviderInfo[]>('/auth/oauth2/providers');
     return data;

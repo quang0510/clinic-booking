@@ -890,6 +890,14 @@ export function MyAppointmentsPage() {
                       <dd>{viewingRecord.record.doctorNotes}</dd>
                     </div>
                   )}
+                  {viewingRecord.record.addendumNotes && (
+                    <div className="summary-full-row">
+                      <dt>Ghi chú bổ sung (Addendum — BR-17)</dt>
+                      <dd style={{ whiteSpace: 'pre-line' }}>
+                        {viewingRecord.record.addendumNotes}
+                      </dd>
+                    </div>
+                  )}
                   {viewingRecord.record.followUpDate && (
                     <div>
                       <dt>Ngày hẹn tái khám</dt>

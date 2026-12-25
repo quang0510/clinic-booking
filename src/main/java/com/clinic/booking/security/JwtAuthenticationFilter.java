@@ -61,7 +61,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 if (userDetails.isEnabled()
                         && userDetails.isAccountNonLocked()
-                        && jwtService.isAccessTokenValid(token, userDetails)) {
+                        && jwtService.isClaimsValidForUser(claims, userDetails, JwtTokenType.ACCESS)) {
 
                     UsernamePasswordAuthenticationToken authentication =
                             new UsernamePasswordAuthenticationToken(

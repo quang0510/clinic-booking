@@ -13,6 +13,11 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class SystemAuditService {
 
+    private static final int MAX_ACTION_LENGTH = 100;
+    private static final int MAX_TARGET_ENTITY_LENGTH = 50;
+    private static final int MAX_TARGET_ID_LENGTH = 64;
+    private static final int MAX_IP_LENGTH = 45;
+
     private final SystemAuditLogRepository systemAuditLogRepository;
     private final Clock clinicClock;
 
@@ -26,10 +31,10 @@ public class SystemAuditService {
     ) {
         SystemAuditLog logEntry = SystemAuditLog.builder()
                 .actorUser(actorUser)
-                .action(action)
-                .targetEntity(targetEntity)
-                .targetId(targetId)
-                .ipAddress(truncate(ipAddress, 45))
+                .action(truncate(action, MAX_ACTION_LENGTH))
+                .targetEntity(truncate(targetEntity, MAX_TARGET_ENTITY_LENGTH))
+                .targetId(truncate(targetId, MAX_TARGET_ID_LENGTH))
+                .ipAddress(truncate(ipAddress, MAX_IP_LENGTH))
                 .details(details)
                 .createdAt(LocalDateTime.now(clinicClock))
                 .build();

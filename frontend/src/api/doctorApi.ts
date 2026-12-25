@@ -18,6 +18,7 @@ import type {
   DoctorAppointmentItem,
   DoctorLeaveItem,
   DoctorMedicalRecord,
+  DoctorPatientSummary,
   SaveMedicalRecordRequest,
 } from '../types/doctor';
 import { httpClient } from './httpClient';
@@ -26,17 +27,60 @@ interface PageLike<T> {
   content?: T[];
 }
 
+interface RawAppointmentWithFlatPatient extends Partial<DoctorAppointmentItem> {
+  patientId?: number;
+  patientCode?: string;
+  patientName?: string;
+  patientPhone?: string;
+}
+
 function unwrapList<T>(raw: T[] | PageLike<T>): T[] {
   if (Array.isArray(raw)) return raw;
   if (raw && Array.isArray(raw.content)) return raw.content;
   return [];
 }
 
+function normalizeDoctorAppointment(raw: RawAppointmentWithFlatPatient): DoctorAppointmentItem {
+  const existingPatient = raw.patient;
+  const normalizedPatient: DoctorPatientSummary = existingPatient
+    ? {
+        id: existingPatient.id,
+        patientCode: existingPatient.patientCode ?? '',
+        fullName: existingPatient.fullName ?? '',
+        phone: existingPatient.phone ?? '',
+        dateOfBirth: existingPatient.dateOfBirth ?? null,
+        age: existingPatient.age ?? null,
+        gender: existingPatient.gender ?? null,
+        bloodType: existingPatient.bloodType ?? 'UNKNOWN',
+        allergies: existingPatient.allergies ?? null,
+        chronicConditions: existingPatient.chronicConditions ?? null,
+      }
+    : {
+        id: raw.patientId ?? 0,
+        patientCode: raw.patientCode ?? '',
+        fullName: raw.patientName ?? 'Bệnh nhân',
+        phone: raw.patientPhone ?? '',
+        dateOfBirth: null,
+        age: null,
+        gender: null,
+        bloodType: 'UNKNOWN',
+        allergies: null,
+        chronicConditions: null,
+      };
+
+  return {
+    ...(raw as DoctorAppointmentItem),
+    roomNumber: raw.roomNumber ?? 'Đang cập nhật',
+    hasMedicalRecord: Boolean(raw.hasMedicalRecord),
+    isLockedAfter24h: Boolean(raw.isLockedAfter24h),
+    patient: normalizedPatient,
+  };
+}
+
 function shouldUseDoctorFallback(error: unknown): boolean {
   if (!axios.isAxiosError(error)) return false;
   if (!error.response) return true;
-  const status = error.response.status;
-  return status === 404 || status === 405 || status === 501;
+  return error.response.status === 501;
 }
 
 export const doctorApi = {
@@ -44,15 +88,18 @@ export const doctorApi = {
     filter?: DoctorAppointmentFilter,
   ): Promise<DataResult<DoctorAppointmentItem[]>> {
     try {
-      const params: Record<string, string> = {};
+      const params: Record<string, string | number> = { page: 0, size: 100 };
       if (filter?.date) params.date = filter.date;
       if (filter?.status && filter.status !== 'ALL') params.status = filter.status;
       if (filter?.keyword?.trim()) params.keyword = filter.keyword.trim();
 
       const { data } = await httpClient.get<
-        DoctorAppointmentItem[] | PageLike<DoctorAppointmentItem>
+        RawAppointmentWithFlatPatient[] | PageLike<RawAppointmentWithFlatPatient>
       >('/appointments', { params });
-      return { data: unwrapList(data), isFallback: false };
+      return {
+        data: unwrapList(data).map(normalizeDoctorAppointment),
+        isFallback: false,
+      };
     } catch (error) {
       if (shouldUseDoctorFallback(error)) {
         return { data: getFallbackDoctorAppointments(filter), isFallback: true };
@@ -63,10 +110,10 @@ export const doctorApi = {
 
   async getAppointmentDetail(appointmentId: number): Promise<DataResult<DoctorAppointmentItem>> {
     try {
-      const { data } = await httpClient.get<DoctorAppointmentItem>(
+      const { data } = await httpClient.get<RawAppointmentWithFlatPatient>(
         `/appointments/${appointmentId}`,
       );
-      return { data, isFallback: false };
+      return { data: normalizeDoctorAppointment(data), isFallback: false };
     } catch (error) {
       if (shouldUseDoctorFallback(error)) {
         return { data: getFallbackDoctorAppointmentById(appointmentId), isFallback: true };
@@ -84,6 +131,10 @@ export const doctorApi = {
       );
       return { data, isFallback: false };
     } catch (error) {
+      // Ca khám mới chưa lập bệnh án trả 404 từ Backend -> trả null hợp lệ (KHÔNG fallback dữ liệu giả)
+      if (axios.isAxiosError(error) && error.response?.status === 404) {
+        return { data: null, isFallback: false };
+      }
       if (shouldUseDoctorFallback(error)) {
         return {
           data: getFallbackMedicalRecordByAppointment(appointmentId),
@@ -144,10 +195,10 @@ export const doctorApi = {
 
   async completeAppointment(appointmentId: number): Promise<DataResult<DoctorAppointmentItem>> {
     try {
-      const { data } = await httpClient.patch<DoctorAppointmentItem>(
+      const { data } = await httpClient.patch<RawAppointmentWithFlatPatient>(
         `/appointments/${appointmentId}/complete`,
       );
-      return { data, isFallback: false };
+      return { data: normalizeDoctorAppointment(data), isFallback: false };
     } catch (error) {
       if (shouldUseDoctorFallback(error)) {
         return {
@@ -163,7 +214,7 @@ export const doctorApi = {
     try {
       const { data } = await httpClient.get<
         DoctorMedicalRecord[] | PageLike<DoctorMedicalRecord>
-      >(`/patients/${patientId}/medical-records`);
+      >(`/patients/${patientId}/medical-records`, { params: { page: 0, size: 100 } });
       return { data: unwrapList(data), isFallback: false };
     } catch (error) {
       if (shouldUseDoctorFallback(error)) {

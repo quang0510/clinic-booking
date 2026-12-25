@@ -11,6 +11,7 @@ import com.clinic.booking.dto.auth.RefreshTokenRequest;
 import com.clinic.booking.dto.auth.RegisterRequest;
 import com.clinic.booking.dto.auth.RegisterResponse;
 import com.clinic.booking.dto.auth.ResetPasswordRequest;
+import com.clinic.booking.security.AuthRateLimiter;
 import com.clinic.booking.security.ClinicUserDetails;
 import com.clinic.booking.security.JwtService;
 import com.clinic.booking.service.AuthService;
@@ -24,6 +25,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -46,6 +49,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final JwtService jwtService;
+    private final AuthRateLimiter authRateLimiter;
 
     @Value("${app.jwt.cookie-secure:false}")
     private boolean cookieSecure;
@@ -53,8 +57,14 @@ public class AuthController {
     @Value("${spring.security.oauth2.client.registration.google.client-id:}")
     private String googleClientId;
 
+    @Value("${spring.security.oauth2.client.registration.google.client-secret:}")
+    private String googleClientSecret;
+
     @Value("${spring.security.oauth2.client.registration.facebook.client-id:}")
     private String facebookClientId;
+
+    @Value("${spring.security.oauth2.client.registration.facebook.client-secret:}")
+    private String facebookClientSecret;
 
     @GetMapping("/oauth2/providers")
     @Operation(summary = "Danh sách nhà cung cấp đăng nhập bên thứ ba (Google, Facebook)")
@@ -63,20 +73,26 @@ public class AuthController {
                 new OAuth2ProviderInfo(
                         "google",
                         "Google",
-                        isConfiguredClientId(googleClientId),
+                        isConfiguredCredential(googleClientId) && isConfiguredCredential(googleClientSecret),
                         "/oauth2/authorization/google"
                 ),
                 new OAuth2ProviderInfo(
                         "facebook",
                         "Facebook",
-                        isConfiguredClientId(facebookClientId),
+                        isConfiguredCredential(facebookClientId) && isConfiguredCredential(facebookClientSecret),
                         "/oauth2/authorization/facebook"
                 )
         ));
     }
 
-    private boolean isConfiguredClientId(String clientId) {
-        return clientId != null && !clientId.isBlank() && !clientId.startsWith("placeholder-");
+    private boolean isConfiguredCredential(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
+        return !normalized.startsWith("placeholder-")
+                && !normalized.startsWith("your-")
+                && !normalized.startsWith("change-this-");
     }
 
     @PostMapping("/register")
@@ -85,7 +101,9 @@ public class AuthController {
             @Valid @RequestBody RegisterRequest request,
             HttpServletRequest httpRequest
     ) {
-        RegisterResponse response = authService.register(request, extractClientIp(httpRequest));
+        String clientIp = extractClientIp(httpRequest);
+        authRateLimiter.checkAuthActionLimit("register", clientIp);
+        RegisterResponse response = authService.register(request, clientIp);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -95,7 +113,9 @@ public class AuthController {
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest
     ) {
-        AuthResponse response = authService.login(request, extractClientIp(httpRequest));
+        String clientIp = extractClientIp(httpRequest);
+        authRateLimiter.checkLoginLimit(clientIp);
+        AuthResponse response = authService.login(request, clientIp);
         ResponseCookie cookie = buildRefreshCookie(response.refreshToken(), jwtService.getRefreshExpirationSeconds());
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie.toString())
@@ -142,6 +162,7 @@ public class AuthController {
     }
 
     @PostMapping("/change-password")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Đổi mật khẩu cho tài khoản đang đăng nhập (FR-AUTH-05 A1)")
     public ResponseEntity<MessageResponse> changePassword(
             @Valid @RequestBody ChangePasswordRequest request,
@@ -165,7 +186,9 @@ public class AuthController {
             @Valid @RequestBody ForgotPasswordRequest request,
             HttpServletRequest httpRequest
     ) {
-        MessageResponse response = authService.forgotPassword(request, extractClientIp(httpRequest));
+        String clientIp = extractClientIp(httpRequest);
+        authRateLimiter.checkAuthActionLimit("forgot-password", clientIp);
+        MessageResponse response = authService.forgotPassword(request, clientIp);
         return ResponseEntity.ok(response);
     }
 
@@ -175,7 +198,9 @@ public class AuthController {
             @Valid @RequestBody ResetPasswordRequest request,
             HttpServletRequest httpRequest
     ) {
-        MessageResponse response = authService.resetPassword(request, extractClientIp(httpRequest));
+        String clientIp = extractClientIp(httpRequest);
+        authRateLimiter.checkAuthActionLimit("reset-password", clientIp);
+        MessageResponse response = authService.resetPassword(request, clientIp);
         return ResponseEntity.ok(response);
     }
 
@@ -200,10 +225,6 @@ public class AuthController {
     }
 
     private String extractClientIp(HttpServletRequest request) {
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if (forwardedFor != null && !forwardedFor.isBlank()) {
-            return forwardedFor.split(",")[0].trim();
-        }
         return request.getRemoteAddr();
     }
 }

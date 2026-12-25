@@ -13,6 +13,7 @@ import jakarta.persistence.OneToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -80,6 +81,10 @@ public class MedicalRecord {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    @Version
+    @Column(nullable = false)
+    private Long version;
+
     @PrePersist
     protected void onCreate() {
         LocalDateTime now = LocalDateTime.now(TimeConfig.CLINIC_ZONE);
@@ -88,6 +93,9 @@ public class MedicalRecord {
         }
         if (this.updatedAt == null) {
             this.updatedAt = now;
+        }
+        if (this.version == null) {
+            this.version = 0L;
         }
     }
 

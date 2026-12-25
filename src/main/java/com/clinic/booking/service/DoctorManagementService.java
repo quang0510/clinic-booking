@@ -8,12 +8,15 @@ import com.clinic.booking.entity.DoctorStatus;
 import com.clinic.booking.entity.Role;
 import com.clinic.booking.entity.Specialty;
 import com.clinic.booking.entity.User;
+import com.clinic.booking.entity.UserStatus;
 import com.clinic.booking.exception.BusinessException;
 import com.clinic.booking.exception.ResourceNotFoundException;
 import com.clinic.booking.repository.DoctorRepository;
 import com.clinic.booking.repository.SpecialtyRepository;
 import com.clinic.booking.repository.UserRepository;
+import com.clinic.booking.util.SqlLikeUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,6 +64,15 @@ public class DoctorManagementService {
             );
         }
 
+        DoctorStatus initialStatus = request.status() != null ? request.status() : DoctorStatus.ACTIVE;
+        if (initialStatus == DoctorStatus.ACTIVE && doctorUser.getStatus() != UserStatus.ACTIVE) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "DOCTOR_USER_INACTIVE",
+                    "Không thể tạo hồ sơ bác sĩ ở trạng thái ACTIVE khi tài khoản người dùng đang bị khóa."
+            );
+        }
+
         if (doctorRepository.existsByUserId(doctorUser.getId())) {
             throw new BusinessException(
                     HttpStatus.CONFLICT,
@@ -71,7 +83,8 @@ public class DoctorManagementService {
 
         Specialty specialty = findActiveSpecialtyOrThrow(request.specialtyId());
 
-        String licenseNumber = request.licenseNumber().trim();
+        String title = normalizeTrimmedLength(request.title(), 2, 50, "Học vị/chức danh");
+        String licenseNumber = normalizeTrimmedLength(request.licenseNumber(), 5, 50, "Số chứng chỉ hành nghề");
         if (doctorRepository.existsByLicenseNumberIgnoreCase(licenseNumber)) {
             throw new BusinessException(
                     HttpStatus.CONFLICT,
@@ -83,17 +96,26 @@ public class DoctorManagementService {
         Doctor doctor = Doctor.builder()
                 .user(doctorUser)
                 .specialty(specialty)
-                .title(request.title().trim())
+                .title(title)
                 .licenseNumber(licenseNumber)
                 .yearsOfExperience(request.yearsOfExperience())
                 .consultationFee(request.consultationFee())
                 .roomNumber(trimToNull(request.roomNumber()))
                 .bio(trimToNull(request.bio()))
                 .avatarUrl(trimToNull(request.avatarUrl()))
-                .status(request.status() != null ? request.status() : DoctorStatus.ACTIVE)
+                .status(initialStatus)
                 .build();
 
-        Doctor saved = doctorRepository.save(doctor);
+        Doctor saved;
+        try {
+            saved = doctorRepository.saveAndFlush(doctor);
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "DOCTOR_PROFILE_CONFLICT",
+                    "Tài khoản bác sĩ hoặc số chứng chỉ hành nghề đã tồn tại trong hệ thống."
+            );
+        }
 
         User actor = resolveActor(actorUserId);
         systemAuditService.record(
@@ -136,7 +158,8 @@ public class DoctorManagementService {
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chuyên khoa."));
         }
 
-        String licenseNumber = request.licenseNumber().trim();
+        String title = normalizeTrimmedLength(request.title(), 2, 50, "Học vị/chức danh");
+        String licenseNumber = normalizeTrimmedLength(request.licenseNumber(), 5, 50, "Số chứng chỉ hành nghề");
         if (doctorRepository.existsByLicenseNumberIgnoreCaseAndIdNot(licenseNumber, id)) {
             throw new BusinessException(
                     HttpStatus.CONFLICT,
@@ -146,7 +169,7 @@ public class DoctorManagementService {
         }
 
         doctor.setSpecialty(specialty);
-        doctor.setTitle(request.title().trim());
+        doctor.setTitle(title);
         doctor.setLicenseNumber(licenseNumber);
         doctor.setYearsOfExperience(request.yearsOfExperience());
         doctor.setConsultationFee(request.consultationFee());
@@ -155,7 +178,7 @@ public class DoctorManagementService {
         doctor.setAvatarUrl(trimToNull(request.avatarUrl()));
         doctor.setStatus(targetStatus);
 
-        Doctor saved = doctorRepository.save(doctor);
+        Doctor saved = doctorRepository.saveAndFlush(doctor);
 
         User actor = resolveActor(actorUserId);
         systemAuditService.record(
@@ -182,17 +205,26 @@ public class DoctorManagementService {
         Doctor doctor = findDoctorOrThrow(id);
         DoctorStatus targetStatus = request.status();
 
-        if (targetStatus == DoctorStatus.ACTIVE && !Boolean.TRUE.equals(doctor.getSpecialty().getIsActive())) {
-            throw new BusinessException(
-                    HttpStatus.BAD_REQUEST,
-                    "SPECIALTY_INACTIVE",
-                    "Không thể kích hoạt bác sĩ khi chuyên khoa '" + doctor.getSpecialty().getName()
-                            + "' đang ngừng hoạt động (BR-06)."
-            );
+        if (targetStatus == DoctorStatus.ACTIVE) {
+            if (doctor.getUser().getStatus() != UserStatus.ACTIVE) {
+                throw new BusinessException(
+                        HttpStatus.BAD_REQUEST,
+                        "DOCTOR_USER_INACTIVE",
+                        "Không thể kích hoạt bác sĩ khi tài khoản người dùng đang bị khóa."
+                );
+            }
+            if (!Boolean.TRUE.equals(doctor.getSpecialty().getIsActive())) {
+                throw new BusinessException(
+                        HttpStatus.BAD_REQUEST,
+                        "SPECIALTY_INACTIVE",
+                        "Không thể kích hoạt bác sĩ khi chuyên khoa '" + doctor.getSpecialty().getName()
+                                + "' đang ngừng hoạt động (BR-06)."
+                );
+            }
         }
 
         doctor.setStatus(targetStatus);
-        Doctor saved = doctorRepository.save(doctor);
+        Doctor saved = doctorRepository.saveAndFlush(doctor);
 
         User actor = resolveActor(actorUserId);
         systemAuditService.record(
@@ -262,7 +294,19 @@ public class DoctorManagementService {
                     "Từ khóa tìm kiếm không được vượt quá 100 ký tự."
             );
         }
-        return trimmed.isEmpty() ? null : trimmed;
+        return trimmed.isEmpty() ? null : SqlLikeUtils.escapeLike(trimmed);
+    }
+
+    private String normalizeTrimmedLength(String value, int min, int max, String label) {
+        String trimmed = value == null ? "" : value.trim();
+        if (trimmed.length() < min || trimmed.length() > max) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "VALIDATION_ERROR",
+                    label + " phải từ " + min + " đến " + max + " ký tự."
+            );
+        }
+        return trimmed;
     }
 
     private String trimToNull(String value) {

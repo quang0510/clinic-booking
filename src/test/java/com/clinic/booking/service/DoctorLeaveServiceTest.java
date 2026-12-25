@@ -30,6 +30,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 
 import java.time.Clock;
@@ -112,7 +114,7 @@ class DoctorLeaveServiceTest {
         when(appointmentRepository.findByTimeSlotIdsAndStatuses(eq(List.of(101L, 102L)), eq(java.util.EnumSet.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED))))
                 .thenReturn(List.of(apt1, apt2));
         when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
-        when(doctorLeaveRepository.save(any(DoctorLeave.class))).thenAnswer(inv -> {
+        when(doctorLeaveRepository.saveAndFlush(any(DoctorLeave.class))).thenAnswer(inv -> {
             DoctorLeave dl = inv.getArgument(0);
             dl.setId(500L);
             return dl;
@@ -168,7 +170,7 @@ class DoctorLeaveServiceTest {
         when(appointmentRepository.findByTimeSlotIdsAndStatuses(eq(List.of(101L)), eq(java.util.EnumSet.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED))))
                 .thenReturn(List.of(apt1));
         when(userRepository.findById(2L)).thenReturn(Optional.of(receptionist));
-        when(doctorLeaveRepository.save(any(DoctorLeave.class))).thenAnswer(inv -> {
+        when(doctorLeaveRepository.saveAndFlush(any(DoctorLeave.class))).thenAnswer(inv -> {
             DoctorLeave dl = inv.getArgument(0);
             dl.setId(501L);
             return dl;
@@ -210,7 +212,7 @@ class DoctorLeaveServiceTest {
                 .thenReturn(List.of(slot1));
         when(appointmentRepository.findByTimeSlotIdsAndStatuses(eq(List.of(101L)), anyCollection())).thenReturn(List.of());
         when(userRepository.findById(100L)).thenReturn(Optional.of(doctor.getUser()));
-        when(doctorLeaveRepository.save(any(DoctorLeave.class))).thenAnswer(inv -> {
+        when(doctorLeaveRepository.saveAndFlush(any(DoctorLeave.class))).thenAnswer(inv -> {
             DoctorLeave dl = inv.getArgument(0);
             dl.setId(502L);
             return dl;
@@ -256,7 +258,7 @@ class DoctorLeaveServiceTest {
                 .thenReturn(List.of(slot1));
         when(appointmentRepository.findByTimeSlotIdsAndStatuses(eq(List.of(101L)), anyCollection())).thenReturn(List.of());
         when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
-        when(doctorLeaveRepository.save(any(DoctorLeave.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(doctorLeaveRepository.saveAndFlush(any(DoctorLeave.class))).thenAnswer(inv -> inv.getArgument(0));
 
         DoctorLeaveResponse response = service.approveLeave(600L, new ApproveDoctorLeaveRequest(null), 1L, "127.0.0.1");
 
@@ -282,7 +284,7 @@ class DoctorLeaveServiceTest {
 
         when(doctorLeaveRepository.findWithDetailsById(601L)).thenReturn(Optional.of(pendingLeave));
         when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
-        when(doctorLeaveRepository.save(any(DoctorLeave.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(doctorLeaveRepository.saveAndFlush(any(DoctorLeave.class))).thenAnswer(inv -> inv.getArgument(0));
 
         DoctorLeaveResponse rejected = service.rejectLeave(601L, 1L, "127.0.0.1");
         assertThat(rejected.status()).isEqualTo(LeaveStatus.REJECTED);
@@ -381,9 +383,9 @@ class DoctorLeaveServiceTest {
 
         // DOCTOR listing overrides any requested doctorId with own doctorId
         when(doctorRepository.findWithDetailsByUserId(100L)).thenReturn(Optional.of(doctor));
-        when(doctorLeaveRepository.searchLeaves(eq(10L), any(), any(), any(), any())).thenReturn(List.of());
+        when(doctorLeaveRepository.findAll(any(Specification.class), any(Sort.class))).thenReturn(List.of());
         assertThat(service.listLeaves(20L, null, null, null, null, 100L, Role.DOCTOR)).isEmpty();
-        verify(doctorLeaveRepository).searchLeaves(eq(10L), any(), any(), any(), any());
+        verify(doctorLeaveRepository).findAll(any(Specification.class), any(Sort.class));
 
         // DOCTOR viewing another doctor's leave -> 403 ACCESS_DENIED
         DoctorLeave otherLeave = DoctorLeave.builder()

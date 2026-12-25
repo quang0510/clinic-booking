@@ -26,8 +26,9 @@ export function OAuth2CallbackPage() {
     }
 
     const accessToken = params.get('accessToken');
-    const refreshToken = params.get('refreshToken');
+    const refreshToken = params.get('refreshToken') ?? '';
     const userIdRaw = params.get('userId');
+    const parsedUserId = userIdRaw ? Number(userIdRaw) : Number.NaN;
     const fullName = params.get('fullName');
     const email = params.get('email');
     const roleRaw = params.get('role') as Role | null;
@@ -35,8 +36,8 @@ export function OAuth2CallbackPage() {
 
     if (
       !accessToken ||
-      !refreshToken ||
-      !userIdRaw ||
+      !Number.isFinite(parsedUserId) ||
+      parsedUserId <= 0 ||
       !fullName ||
       !email ||
       !roleRaw ||
@@ -57,7 +58,7 @@ export function OAuth2CallbackPage() {
       tokenType: 'Bearer',
       expiresIn: Number.isFinite(expiresInRaw) && expiresInRaw > 0 ? expiresInRaw : 1800,
       user: {
-        id: Number(userIdRaw),
+        id: parsedUserId,
         fullName,
         email,
         role: roleRaw,

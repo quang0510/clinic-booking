@@ -13,6 +13,8 @@ vi.mock('../api/authApi', () => ({
     register: vi.fn(),
     refreshToken: vi.fn(),
     logout: vi.fn(),
+    forgotPassword: vi.fn(),
+    resetPassword: vi.fn(),
     getOAuth2Providers: vi.fn(),
     getOAuth2AuthorizationUrl: vi.fn(
       (provider: string) => `http://localhost:8080/oauth2/authorization/${provider}`,
@@ -179,17 +181,55 @@ describe('SCR-02 Authentication Flows (Login, Register & Logout)', () => {
     ).toBeInTheDocument();
   });
 
-  it('xử lý OAuth2 callback (/auth/oauth2/callback) lưu phiên JWT và điều hướng tới màn hình Bệnh nhân', async () => {
+  it('xử lý OAuth2 callback (/auth/oauth2/callback) không chứa refreshToken trong URL fragment (chế độ HttpOnly cookie)', async () => {
     window.location.hash =
-      '#accessToken=oauth-access&refreshToken=oauth-refresh&expiresIn=1800&userId=42&fullName=Nguy%E1%BB%85n%20OAuth&email=oauth%40gmail.com&role=PATIENT&provider=GOOGLE';
+      '#accessToken=oauth-access-cookie-only&expiresIn=1800&userId=42&fullName=Nguy%E1%BB%85n%20OAuth&email=oauth%40gmail.com&role=PATIENT&provider=GOOGLE';
 
     renderAppAt('/auth/oauth2/callback');
 
     await waitFor(() => {
-      expect(window.localStorage.getItem('cabs_auth_session')).toContain('oauth-access');
+      expect(window.localStorage.getItem('cabs_auth_session')).toContain('oauth-access-cookie-only');
     });
     expect(screen.getByText(/Nguyễn OAuth/i)).toBeInTheDocument();
 
     window.location.hash = '';
+  });
+
+  it('hỗ trợ luồng Quên mật khẩu (/auth/forgot-password) và Đặt lại mật khẩu (/auth/reset-password) kết nối API thật', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.forgotPassword).mockResolvedValueOnce({
+      message: 'Nếu email tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu đã được gửi.',
+    });
+    vi.mocked(authApi.resetPassword).mockResolvedValueOnce({
+      message: 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại bằng mật khẩu mới.',
+    });
+
+    const view = renderAppAt('/auth/forgot-password');
+    await user.type(screen.getByLabelText(/email đăng ký/i), 'patient@clinic.vn');
+    await user.click(screen.getByRole('button', { name: /gửi yêu cầu đặt lại mật khẩu/i }));
+
+    await waitFor(() => {
+      expect(authApi.forgotPassword).toHaveBeenCalledWith('patient@clinic.vn');
+    });
+    expect(
+      await screen.findByText(/hướng dẫn đặt lại mật khẩu đã được gửi/i),
+    ).toBeInTheDocument();
+    view.unmount();
+
+    renderAppAt('/auth/reset-password?token=reset-token-abc');
+    await user.type(screen.getByLabelText(/^mật khẩu mới/i), 'NewStrong@2026');
+    await user.type(screen.getByLabelText(/^xác nhận mật khẩu mới/i), 'NewStrong@2026');
+    await user.click(screen.getByRole('button', { name: /xác nhận đặt lại mật khẩu/i }));
+
+    await waitFor(() => {
+      expect(authApi.resetPassword).toHaveBeenCalledWith({
+        token: 'reset-token-abc',
+        newPassword: 'NewStrong@2026',
+        confirmPassword: 'NewStrong@2026',
+      });
+    });
+    expect(
+      await screen.findByText(/Vui lòng đăng nhập lại bằng mật khẩu mới/i),
+    ).toBeInTheDocument();
   });
 });

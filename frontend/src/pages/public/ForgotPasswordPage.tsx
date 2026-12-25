@@ -1,16 +1,20 @@
-import { ArrowLeft, Mail } from 'lucide-react';
+import { ArrowLeft, KeyRound, Mail } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { authApi } from '../../api/authApi';
 import { AlertBanner } from '../../components/AlertBanner';
+import { normalizeApiError } from '../../utils/errorHandler';
 import { EMAIL_REGEX } from '../../utils/validation';
 import { AuthShowcaseLayout } from './AuthShowcaseLayout';
 
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [submitted, setSubmitted] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = email.trim();
     if (!trimmed) {
@@ -21,25 +25,40 @@ export function ForgotPasswordPage() {
       setError('Email không đúng định dạng.');
       return;
     }
+
     setError(null);
-    setSubmitted(true);
+    setApiError(null);
+    setSuccessMessage(null);
+    setIsSubmitting(true);
+
+    try {
+      const response = await authApi.forgotPassword(trimmed);
+      setSuccessMessage(
+        response.message ||
+          'Nếu email tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu đã được gửi vào hộp thư của bạn.',
+      );
+    } catch (err) {
+      setApiError(normalizeApiError(err).message);
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
     <AuthShowcaseLayout showTabs={false}>
       <h2 className="auth-heading">Quên mật khẩu</h2>
       <p className="auth-subheading">
-        Nhập email đã đăng ký để nhận hướng dẫn đặt lại mật khẩu (tích hợp hoàn chỉnh cùng API
-        FR-AUTH-04 ở Task T08).
+        Nhập email đã đăng ký để nhận liên kết đặt lại mật khẩu an toàn (hiệu lực 15 phút).
       </p>
 
       <div className="form-stack">
-        {submitted && (
-          <AlertBanner variant="info" title="Yêu cầu đã được ghi nhận">
-            Nếu email tồn tại trong hệ thống, mã OTP đặt lại mật khẩu sẽ được gửi trong ít phút.
-            (Đang chờ nối API <code>/api/v1/auth/forgot-password</code> ở T08.)
+        {successMessage && (
+          <AlertBanner variant="success" title="Yêu cầu đã được ghi nhận">
+            {successMessage}
           </AlertBanner>
         )}
+
+        {apiError && <AlertBanner variant="error">{apiError}</AlertBanner>}
 
         <form className="form-stack" onSubmit={handleSubmit} noValidate>
           <div className="form-field">
@@ -49,12 +68,15 @@ export function ForgotPasswordPage() {
             <input
               id="forgot-email"
               type="email"
+              autoComplete="email"
               placeholder="vd: benhnhan@email.com"
               className={`form-input ${error ? 'is-invalid' : ''}`}
               value={email}
+              disabled={isSubmitting}
               onChange={(e) => {
                 setEmail(e.target.value);
                 setError(null);
+                setApiError(null);
               }}
             />
             {error && (
@@ -64,16 +86,22 @@ export function ForgotPasswordPage() {
             )}
           </div>
 
-          <button type="submit" className="btn btn-primary btn-full">
+          <button type="submit" className="btn btn-primary btn-full" disabled={isSubmitting}>
             <Mail size={17} aria-hidden="true" />
-            <span>Gửi yêu cầu đặt lại mật khẩu</span>
+            <span>{isSubmitting ? 'Đang gửi yêu cầu...' : 'Gửi yêu cầu đặt lại mật khẩu'}</span>
           </button>
         </form>
 
-        <Link to="/auth/login" className="btn btn-ghost">
-          <ArrowLeft size={16} aria-hidden="true" />
-          <span>Quay lại đăng nhập</span>
-        </Link>
+        <div className="auth-footer-links">
+          <Link to="/auth/login" className="btn btn-ghost">
+            <ArrowLeft size={16} aria-hidden="true" />
+            <span>Quay lại đăng nhập</span>
+          </Link>
+          <Link to="/auth/reset-password" className="btn btn-ghost">
+            <KeyRound size={15} aria-hidden="true" />
+            <span>Đã có mã đặt lại?</span>
+          </Link>
+        </div>
       </div>
     </AuthShowcaseLayout>
   );

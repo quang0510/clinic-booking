@@ -538,14 +538,29 @@ export function AiTriagePage() {
 
                             <p className="ai-specialty-reason">{item.reason}</p>
 
+                            {result.isEmergency && (
+                              <p
+                                className="field-error"
+                                role="note"
+                                style={{ marginBottom: 8, fontWeight: 500 }}
+                              >
+                                Lưu ý: Ưu tiên gọi cấp cứu 115 ngay lập tức. Chỉ đặt lịch hẹn khám
+                                thông thường khi bác sĩ xác nhận tình trạng đã ổn định.
+                              </p>
+                            )}
+
                             <div className="ai-specialty-actions">
                               <button
                                 type="button"
-                                className="btn btn-primary"
+                                className={result.isEmergency ? 'btn btn-secondary' : 'btn btn-primary'}
                                 onClick={() => handleBookSuggestedSpecialty(item)}
                               >
                                 <CalendarPlus size={16} aria-hidden="true" />
-                                <span>Đặt lịch chuyên khoa này</span>
+                                <span>
+                                  {result.isEmergency
+                                    ? 'Đặt lịch chuyên khoa này (khi đã ổn định)'
+                                    : 'Đặt lịch chuyên khoa này'}
+                                </span>
                                 <ArrowRight size={15} aria-hidden="true" />
                               </button>
 

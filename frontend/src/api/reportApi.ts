@@ -82,7 +82,7 @@ export const reportApi = {
       if (shouldUseReportFallback(error)) {
         return { data: getFallbackReportFilterOptions(), isFallback: true };
       }
-      return { data: getFallbackReportFilterOptions(), isFallback: true };
+      throw error;
     }
   },
 

@@ -5,33 +5,42 @@ import com.clinic.booking.dto.admin.AdminUserResponse;
 import com.clinic.booking.dto.admin.CreateStaffUserRequest;
 import com.clinic.booking.dto.admin.UpdateUserRoleRequest;
 import com.clinic.booking.dto.admin.UpdateUserStatusRequest;
+import com.clinic.booking.entity.Doctor;
+import com.clinic.booking.entity.DoctorStatus;
 import com.clinic.booking.entity.Role;
 import com.clinic.booking.entity.User;
 import com.clinic.booking.entity.UserStatus;
 import com.clinic.booking.exception.BusinessException;
 import com.clinic.booking.exception.ResourceNotFoundException;
+import com.clinic.booking.repository.DoctorRepository;
 import com.clinic.booking.repository.RefreshTokenRepository;
 import com.clinic.booking.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
+import com.clinic.booking.util.SqlLikeUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 @Service
-@RequiredArgsConstructor
 public class AdminUserService {
 
+    private static final int MAX_KEYWORD_LENGTH = 100;
     private static final Pattern STRONG_PASSWORD_PATTERN =
-            Pattern.compile("^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{8,64}$");
+            Pattern.compile("^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9\\s]).{8,64}$");
     private static final String UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final String LOWER = "abcdefghijkmnopqrstuvwxyz";
     private static final String DIGITS = "23456789";
@@ -41,10 +50,41 @@ public class AdminUserService {
 
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final DoctorRepository doctorRepository;
     private final PasswordEncoder passwordEncoder;
     private final SystemAuditService systemAuditService;
     private final AuthEmailService authEmailService;
     private final Clock clinicClock;
+
+    public AdminUserService(
+            UserRepository userRepository,
+            RefreshTokenRepository refreshTokenRepository,
+            PasswordEncoder passwordEncoder,
+            SystemAuditService systemAuditService,
+            AuthEmailService authEmailService,
+            Clock clinicClock
+    ) {
+        this(userRepository, refreshTokenRepository, null, passwordEncoder, systemAuditService, authEmailService, clinicClock);
+    }
+
+    @Autowired
+    public AdminUserService(
+            UserRepository userRepository,
+            RefreshTokenRepository refreshTokenRepository,
+            DoctorRepository doctorRepository,
+            PasswordEncoder passwordEncoder,
+            SystemAuditService systemAuditService,
+            AuthEmailService authEmailService,
+            Clock clinicClock
+    ) {
+        this.userRepository = userRepository;
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.doctorRepository = doctorRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.systemAuditService = systemAuditService;
+        this.authEmailService = authEmailService;
+        this.clinicClock = clinicClock;
+    }
 
     @Transactional(readOnly = true)
     public PageResponse<AdminUserResponse> listUsers(
@@ -53,9 +93,7 @@ public class AdminUserService {
             String keyword,
             Pageable pageable
     ) {
-        String normalizedKeyword = (keyword != null && !keyword.isBlank())
-                ? "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%"
-                : null;
+        String normalizedKeyword = normalizeKeywordPattern(keyword);
         Page<AdminUserResponse> page = userRepository
                 .searchUsers(role, status, normalizedKeyword, pageable)
                 .map(AdminUserResponse::from);
@@ -76,6 +114,15 @@ public class AdminUserService {
                     HttpStatus.BAD_REQUEST,
                     "INVALID_STAFF_ROLE",
                     "Chỉ được tạo tài khoản nhân sự với vai trò DOCTOR, RECEPTIONIST hoặc ADMIN."
+            );
+        }
+
+        String normalizedFullName = request.fullName().trim();
+        if (normalizedFullName.length() < 2 || normalizedFullName.length() > 100) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "VALIDATION_ERROR",
+                    "Họ tên phải có độ dài từ 2 đến 100 ký tự."
             );
         }
 
@@ -107,13 +154,22 @@ public class AdminUserService {
         User staffUser = User.builder()
                 .email(normalizedEmail)
                 .passwordHash(passwordEncoder.encode(rawPassword))
-                .fullName(request.fullName().trim())
+                .fullName(normalizedFullName)
                 .phone(request.phone().trim())
                 .role(request.role())
                 .status(UserStatus.ACTIVE)
                 .failedLoginAttempts(0)
                 .build();
-        User saved = userRepository.save(staffUser);
+        User saved;
+        try {
+            saved = userRepository.saveAndFlush(staffUser);
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "EMAIL_ALREADY_EXISTS",
+                    "Email này đã được sử dụng."
+            );
+        }
 
         User adminActor = userRepository.findById(adminUserId).orElse(null);
         systemAuditService.record(
@@ -125,12 +181,16 @@ public class AdminUserService {
                 "Admin tạo tài khoản nhân sự " + saved.getEmail() + " với vai trò " + saved.getRole().name()
         );
 
-        authEmailService.sendStaffAccountCreatedEmail(
-                saved.getEmail(),
-                saved.getFullName(),
-                saved.getRole(),
-                autoGeneratedPassword ? rawPassword : null
-        );
+        String targetEmail = saved.getEmail();
+        String targetFullName = saved.getFullName();
+        Role targetRole = saved.getRole();
+        String emailPassword = autoGeneratedPassword ? rawPassword : null;
+        runAfterCommit(() -> authEmailService.sendStaffAccountCreatedEmail(
+                targetEmail,
+                targetFullName,
+                targetRole,
+                emailPassword
+        ));
 
         return AdminUserResponse.from(saved);
     }
@@ -156,6 +216,7 @@ public class AdminUserService {
         LocalDateTime now = LocalDateTime.now(clinicClock);
         target.setStatus(request.status());
         if (request.status() == UserStatus.INACTIVE) {
+            target.setTokensValidAfter(nextTokensValidAfter(now));
             refreshTokenRepository.revokeAllActiveByUserId(target.getId(), now);
         } else {
             // Khi mở khóa, xóa cả trạng thái tạm khóa do đăng nhập sai nếu có
@@ -164,7 +225,7 @@ public class AdminUserService {
             target.setFirstFailedLoginAt(null);
         }
 
-        User saved = userRepository.save(target);
+        User saved = userRepository.saveAndFlush(target);
         User adminActor = userRepository.findById(adminUserId).orElse(null);
         String action = request.status() == UserStatus.INACTIVE ? "ADMIN_LOCK_USER" : "ADMIN_UNLOCK_USER";
 
@@ -206,11 +267,32 @@ public class AdminUserService {
         User target = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản với ID: " + targetUserId));
 
+        if (target.getRole() == Role.PATIENT) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "CANNOT_CHANGE_PATIENT_ROLE",
+                    "Không thể chuyển đổi tài khoản Bệnh nhân (PATIENT) sang vai trò nhân sự."
+            );
+        }
+
+        if (target.getRole() == Role.DOCTOR && request.role() != Role.DOCTOR && doctorRepository != null) {
+            Optional<Doctor> doctorOpt = doctorRepository.findByUserId(target.getId());
+            if (doctorOpt.isPresent() && doctorOpt.get().getStatus() == DoctorStatus.ACTIVE) {
+                throw new BusinessException(
+                        HttpStatus.BAD_REQUEST,
+                        "DOCTOR_PROFILE_ACTIVE",
+                        "Không thể đổi vai trò của bác sĩ đang có hồ sơ chuyên môn ACTIVE. Vui lòng ngừng hoạt động hồ sơ bác sĩ trước."
+                );
+            }
+        }
+
+        LocalDateTime now = LocalDateTime.now(clinicClock);
         Role oldRole = target.getRole();
         target.setRole(request.role());
-        User saved = userRepository.save(target);
+        target.setTokensValidAfter(nextTokensValidAfter(now));
+        User saved = userRepository.saveAndFlush(target);
 
-        refreshTokenRepository.revokeAllActiveByUserId(saved.getId(), LocalDateTime.now(clinicClock));
+        refreshTokenRepository.revokeAllActiveByUserId(saved.getId(), now);
 
         User adminActor = userRepository.findById(adminUserId).orElse(null);
         systemAuditService.record(
@@ -223,6 +305,41 @@ public class AdminUserService {
         );
 
         return AdminUserResponse.from(saved);
+    }
+
+    private String normalizeKeywordPattern(String keyword) {
+        if (keyword == null) {
+            return null;
+        }
+        String trimmed = keyword.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > MAX_KEYWORD_LENGTH) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_KEYWORD",
+                    "Từ khóa tìm kiếm không được vượt quá 100 ký tự."
+            );
+        }
+        return SqlLikeUtils.toContainsPattern(trimmed);
+    }
+
+    private LocalDateTime nextTokensValidAfter(LocalDateTime now) {
+        return now.truncatedTo(ChronoUnit.MILLIS).plusNanos(1_000_000L);
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     private String generateTemporaryPassword() {

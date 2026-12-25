@@ -3,15 +3,19 @@ package com.clinic.booking.repository;
 import com.clinic.booking.entity.MedicalRecord;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.lang.Nullable;
 
-import java.time.LocalDate;
+import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 
-public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Long> {
+public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Long>, JpaSpecificationExecutor<MedicalRecord> {
 
     Optional<MedicalRecord> findByAppointmentId(Long appointmentId);
 
@@ -26,32 +30,16 @@ public interface MedicalRecordRepository extends JpaRepository<MedicalRecord, Lo
 
     boolean existsByPatientIdAndDoctorId(Long patientId, Long doctorId);
 
+    @Override
     @EntityGraph(attributePaths = {
             "appointment",
             "patient",
             "doctor", "doctor.user", "doctor.specialty"
     })
-    @Query(
-            value = """
-                    SELECT m FROM MedicalRecord m
-                    WHERE m.patient.id = :patientId
-                      AND (:fromDate IS NULL OR m.visitDate >= :fromDate)
-                      AND (:toDate IS NULL OR m.visitDate <= :toDate)
-                    ORDER BY m.visitDate DESC, m.id DESC
-                    """,
-            countQuery = """
-                    SELECT COUNT(m) FROM MedicalRecord m
-                    WHERE m.patient.id = :patientId
-                      AND (:fromDate IS NULL OR m.visitDate >= :fromDate)
-                      AND (:toDate IS NULL OR m.visitDate <= :toDate)
-                    """
-    )
-    Page<MedicalRecord> findPatientMedicalHistory(
-            @Param("patientId") Long patientId,
-            @Param("fromDate") LocalDate fromDate,
-            @Param("toDate") LocalDate toDate,
-            Pageable pageable
-    );
+    Page<MedicalRecord> findAll(@Nullable Specification<MedicalRecord> spec, Pageable pageable);
+
+    @Query("SELECT m.appointment.id FROM MedicalRecord m WHERE m.appointment.id IN :appointmentIds")
+    Set<Long> findAppointmentIdsWithMedicalRecord(@Param("appointmentIds") Collection<Long> appointmentIds);
 
     @Query("""
             SELECT COUNT(m) > 0 FROM MedicalRecord m

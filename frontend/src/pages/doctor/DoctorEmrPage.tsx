@@ -283,22 +283,21 @@ export function DoctorEmrPage() {
         const historyRes = await doctorApi.getPatientMedicalHistory(apptData.patient.id);
         if (!cancelled) {
           setHistoryRecords(historyRes.data);
+          setPageLoading(false);
         }
 
-        // Kích hoạt AI 2 nếu trạng thái hợp lệ theo BR-23 (CONFIRMED, CHECKED_IN, COMPLETED)
+        // Kích hoạt AI 2 bất đồng bộ không chặn form khám bệnh (NFR-09, BR-23)
         if (
-          apptData.status === 'CONFIRMED' ||
-          apptData.status === 'CHECKED_IN' ||
-          apptData.status === 'COMPLETED'
+          !cancelled &&
+          (apptData.status === 'CONFIRMED' ||
+            apptData.status === 'CHECKED_IN' ||
+            apptData.status === 'COMPLETED')
         ) {
-          await loadAiSummary(apptId, false);
+          void loadAiSummary(apptId, false);
         }
       } catch (error) {
         if (!cancelled) {
           setPageError(normalizeApiError(error).message);
-        }
-      } finally {
-        if (!cancelled) {
           setPageLoading(false);
         }
       }
@@ -409,6 +408,51 @@ export function DoctorEmrPage() {
     }
   }
 
+  const isAiEligibleStatus =
+    appointment?.status === 'CONFIRMED' ||
+    appointment?.status === 'CHECKED_IN' ||
+    appointment?.status === 'COMPLETED';
+
+  const hasUnsavedEmrChanges = useMemo(() => {
+    if (!medicalRecord) return true;
+    const currentVitals = serializeVitalSigns(vitals);
+    const savedVitals = medicalRecord.vitalSigns ?? '';
+    if (
+      chiefComplaint.trim() !== (medicalRecord.chiefComplaint ?? '').trim() ||
+      currentVitals !== savedVitals ||
+      diagnosis.trim() !== (medicalRecord.diagnosis ?? '').trim() ||
+      icd10Code.trim() !== (medicalRecord.icd10Code ?? '').trim() ||
+      labResults.trim() !== (medicalRecord.labResults ?? '').trim() ||
+      doctorNotes.trim() !== (medicalRecord.doctorNotes ?? '').trim() ||
+      followUpDate.trim() !== (medicalRecord.followUpDate ?? '').trim()
+    ) {
+      return true;
+    }
+    if (prescriptions.length !== medicalRecord.prescriptions.length) {
+      return true;
+    }
+    return prescriptions.some((item, idx) => {
+      const saved = medicalRecord.prescriptions[idx];
+      return (
+        item.medicineName.trim() !== (saved.medicineName ?? '').trim() ||
+        item.dosage.trim() !== (saved.dosage ?? '').trim() ||
+        item.frequency.trim() !== (saved.frequency ?? '').trim() ||
+        Number(item.durationDays) !== Number(saved.durationDays) ||
+        (item.instructions ?? '').trim() !== (saved.instructions ?? '').trim()
+      );
+    });
+  }, [
+    medicalRecord,
+    chiefComplaint,
+    vitals,
+    diagnosis,
+    icd10Code,
+    labResults,
+    doctorNotes,
+    followUpDate,
+    prescriptions,
+  ]);
+
   async function handleCompleteConsultation() {
     if (!appointment) return;
 
@@ -416,7 +460,8 @@ export function DoctorEmrPage() {
     setEmrFeedback(null);
 
     // Kiểm tra bắt buộc đã có hồ sơ bệnh án trước khi hoàn thành (FR-APT-03 E1)
-    if (!medicalRecord) {
+    // Nếu bác sĩ vừa chỉnh sửa chưa bấm Lưu, tự động lưu PUT trước khi hoàn thành để tránh mất dữ liệu
+    if (!medicalRecord || hasUnsavedEmrChanges) {
       const payload = buildEmrPayload();
       const errors = validateMedicalRecordForm(payload, appointment.slotDate);
       if (Object.keys(errors).length > 0) {
@@ -429,7 +474,11 @@ export function DoctorEmrPage() {
 
       setSavingEmr(true);
       try {
-        const saved = await doctorApi.saveMedicalRecord(appointment.id, payload, false);
+        const saved = await doctorApi.saveMedicalRecord(
+          appointment.id,
+          payload,
+          Boolean(medicalRecord),
+        );
         setMedicalRecord(saved.data);
       } catch (error) {
         setEmrError(normalizeApiError(error).message);
@@ -567,6 +616,7 @@ export function DoctorEmrPage() {
 
   return (
     <div className="appointments-stack">
+      <div className={printModalOpen ? 'no-print appointments-stack' : 'appointments-stack'}>
       <section className="card rc-hero-card">
         <div className="rc-hero-top">
           <div>
@@ -732,7 +782,7 @@ export function DoctorEmrPage() {
                       type="button"
                       className="btn btn-secondary rc-btn-sm"
                       onClick={() => void loadAiSummary(appointment.id, true)}
-                      disabled={aiLoading}
+                      disabled={aiLoading || !isAiEligibleStatus}
                     >
                       <RefreshCw size={14} />
                       <span>{aiLoading ? 'Đang tóm tắt...' : 'Tạo lại tóm tắt'}</span>
@@ -1446,6 +1496,7 @@ export function DoctorEmrPage() {
           </div>
         </div>
       )}
+      </div>
 
       {/* Modal Xem & In Phiếu khám bệnh & Đơn thuốc (A4/A5 @media print) */}
       {printModalOpen && appointment && (
@@ -1504,10 +1555,19 @@ export function DoctorEmrPage() {
                 <div className="summary-full-row">
                   <dt>Triệu chứng lâm sàng &amp; Sinh hiệu</dt>
                   <dd>
-                    {medicalRecord?.chiefComplaint || chiefComplaint}
-                    {(medicalRecord?.vitalSigns || serializeVitalSigns(vitals)) && (
+                    {(isEditableEmr ? chiefComplaint : medicalRecord?.chiefComplaint) ||
+                      chiefComplaint ||
+                      medicalRecord?.chiefComplaint}
+                    {((isEditableEmr ? serializeVitalSigns(vitals) : medicalRecord?.vitalSigns) ||
+                      medicalRecord?.vitalSigns ||
+                      serializeVitalSigns(vitals)) && (
                       <div style={{ fontWeight: 500, marginTop: 4 }}>
-                        Sinh hiệu: {medicalRecord?.vitalSigns || serializeVitalSigns(vitals)}
+                        Sinh hiệu:{' '}
+                        {(isEditableEmr
+                          ? serializeVitalSigns(vitals)
+                          : medicalRecord?.vitalSigns) ||
+                          medicalRecord?.vitalSigns ||
+                          serializeVitalSigns(vitals)}
                       </div>
                     )}
                   </dd>
@@ -1515,15 +1575,29 @@ export function DoctorEmrPage() {
                 <div className="summary-full-row">
                   <dt>Chẩn đoán xác định</dt>
                   <dd className="emr-diagnosis-text">
-                    {medicalRecord?.diagnosis || diagnosis}
-                    {(medicalRecord?.icd10Code || icd10Code) &&
-                      ` (ICD-10: ${medicalRecord?.icd10Code || icd10Code})`}
+                    {(isEditableEmr ? diagnosis : medicalRecord?.diagnosis) ||
+                      diagnosis ||
+                      medicalRecord?.diagnosis}
+                    {((isEditableEmr ? icd10Code : medicalRecord?.icd10Code) ||
+                      icd10Code ||
+                      medicalRecord?.icd10Code) &&
+                      ` (ICD-10: ${
+                        (isEditableEmr ? icd10Code : medicalRecord?.icd10Code) ||
+                        icd10Code ||
+                        medicalRecord?.icd10Code
+                      })`}
                   </dd>
                 </div>
-                {(medicalRecord?.labResults || labResults) && (
+                {((isEditableEmr ? labResults : medicalRecord?.labResults) ||
+                  labResults ||
+                  medicalRecord?.labResults) && (
                   <div className="summary-full-row">
                     <dt>Kết quả cận lâm sàng</dt>
-                    <dd>{medicalRecord?.labResults || labResults}</dd>
+                    <dd>
+                      {(isEditableEmr ? labResults : medicalRecord?.labResults) ||
+                        labResults ||
+                        medicalRecord?.labResults}
+                    </dd>
                   </div>
                 )}
               </dl>
@@ -1532,7 +1606,8 @@ export function DoctorEmrPage() {
                 <h3>
                   <Pill size={16} /> Chỉ định Đơn thuốc
                 </h3>
-                {(medicalRecord?.prescriptions ?? prescriptions).length === 0 ? (
+                {(isEditableEmr ? prescriptions : (medicalRecord?.prescriptions ?? prescriptions))
+                  .length === 0 ? (
                   <p className="rc-slot-date">Không kê đơn thuốc trong lần khám này.</p>
                 ) : (
                   <div className="table-responsive">
@@ -1548,7 +1623,10 @@ export function DoctorEmrPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {(medicalRecord?.prescriptions ?? prescriptions).map((rx, idx) => (
+                        {(isEditableEmr
+                          ? prescriptions
+                          : (medicalRecord?.prescriptions ?? prescriptions)
+                        ).map((rx, idx) => (
                           <tr key={idx}>
                             <td>{idx + 1}</td>
                             <td>

@@ -1,7 +1,23 @@
 const CLINIC_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 
+const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const OFFSETLESS_ISO_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+
 function parseDate(input: string | Date): Date | null {
-  const date = input instanceof Date ? input : new Date(input);
+  if (input instanceof Date) {
+    return Number.isNaN(input.getTime()) ? null : input;
+  }
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  let normalized = trimmed;
+  if (DATE_ONLY_REGEX.test(trimmed)) {
+    normalized = `${trimmed}T00:00:00+07:00`;
+  } else if (OFFSETLESS_ISO_DATETIME_REGEX.test(trimmed)) {
+    normalized = `${trimmed}+07:00`;
+  }
+
+  const date = new Date(normalized);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 

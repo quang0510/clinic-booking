@@ -59,10 +59,12 @@ describe('ProtectedRoute RBAC (4 vai trò)', () => {
     expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
   });
 
-  it('chặn RECEPTIONIST truy cập màn hình quản trị riêng của ADMIN (FR-AUTH-04 AC-1)', () => {
+  it('cho phép RECEPTIONIST xem Báo cáo SCR-11 nhưng ẩn tab Nhật ký Audit AI của riêng ADMIN (SRS FR-RPT-01)', () => {
     seedSession('RECEPTIONIST');
     renderAt('/admin/dashboard');
-    expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Dashboard thống kê & Audit AI/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Báo cáo & Thống kê/i })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Nhật ký Audit AI/i })).not.toBeInTheDocument();
   });
 
   it('chặn RECEPTIONIST truy cập màn hình Hồ sơ bệnh án SCR-09 của DOCTOR (BR-18)', () => {
@@ -91,7 +93,7 @@ describe('ProtectedRoute RBAC (4 vai trò)', () => {
     expect(screen.getByRole('heading', { name: /Dashboard thống kê & Audit AI/i })).toBeInTheDocument();
   });
 
-  it('chặn DOCTOR và RECEPTIONIST truy cập màn hình Quản trị SCR-10 (/admin/management)', () => {
+  it('chặn DOCTOR truy cập SCR-10 nhưng cho RECEPTIONIST xem giới hạn 2 tab Ca làm việc & Lịch nghỉ (SRS Table 5.1.1)', async () => {
     seedSession('DOCTOR');
     const view = renderAt('/admin/management');
     expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
@@ -100,7 +102,14 @@ describe('ProtectedRoute RBAC (4 vai trò)', () => {
     window.localStorage.clear();
     seedSession('RECEPTIONIST');
     renderAt('/admin/management');
-    expect(screen.getByText(/403 — Không có quyền truy cập/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /Quản trị Danh mục, Nhân sự & Lịch làm việc/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Tài khoản & RBAC/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Chuyên khoa/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Hồ sơ Bác sĩ/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Ca làm việc & Slot/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Lịch nghỉ bác sĩ/i })).toBeInTheDocument();
   });
 
   it('cho phép ADMIN truy cập màn hình Quản trị SCR-10 (/admin/management) với đủ 5 phân mục CRUD', async () => {

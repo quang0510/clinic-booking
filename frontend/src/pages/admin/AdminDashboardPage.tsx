@@ -116,6 +116,7 @@ export function AdminDashboardPage() {
   const [aiStatusFilter, setAiStatusFilter] = useState<AiAuditStatus | 'ALL'>('ALL');
   const [aiEmergencyOnly, setAiEmergencyOnly] = useState(false);
   const [aiKeyword, setAiKeyword] = useState('');
+  const [debouncedAiKeyword, setDebouncedAiKeyword] = useState('');
   const [aiLogs, setAiLogs] = useState<AiAuditLogItem[]>([]);
   const [aiLogsLoading, setAiLogsLoading] = useState(false);
   const [aiLogsError, setAiLogsError] = useState<string | null>(null);
@@ -123,6 +124,7 @@ export function AdminDashboardPage() {
   const [selectedAiLog, setSelectedAiLog] = useState<AiAuditLogItem | null>(null);
 
   const [systemKeyword, setSystemKeyword] = useState('');
+  const [debouncedSystemKeyword, setDebouncedSystemKeyword] = useState('');
   const [systemLogs, setSystemLogs] = useState<SystemAuditLogItem[]>([]);
   const [systemLogsLoading, setSystemLogsLoading] = useState(false);
   const [systemLogsError, setSystemLogsError] = useState<string | null>(null);
@@ -135,15 +137,36 @@ export function AdminDashboardPage() {
 
   useEffect(() => {
     let active = true;
-    reportApi.getFilterOptions().then((result) => {
-      if (active) {
-        setFilterOptions(result.data);
-      }
-    });
+    reportApi
+      .getFilterOptions()
+      .then((result) => {
+        if (active) {
+          setFilterOptions(result.data);
+        }
+      })
+      .catch(() => {
+        // Không chặn Dashboard nếu tải danh mục lọc phụ trợ gặp lỗi tạm thời
+      });
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (aiKeyword === debouncedAiKeyword) return;
+    const timer = window.setTimeout(() => {
+      setDebouncedAiKeyword(aiKeyword);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [aiKeyword, debouncedAiKeyword]);
+
+  useEffect(() => {
+    if (systemKeyword === debouncedSystemKeyword) return;
+    const timer = window.setTimeout(() => {
+      setDebouncedSystemKeyword(systemKeyword);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [systemKeyword, debouncedSystemKeyword]);
 
   const loadOverview = useCallback(async (filter: ReportFilter) => {
     setOverviewLoading(true);
@@ -172,7 +195,7 @@ export function AdminDashboardPage() {
         featureType: aiFeatureFilter,
         status: aiStatusFilter,
         emergencyOnly: aiEmergencyOnly,
-        keyword: aiKeyword,
+        keyword: debouncedAiKeyword,
       });
       setAiLogs(result.data);
       setAiLogsFallback(result.isFallback);
@@ -181,21 +204,21 @@ export function AdminDashboardPage() {
     } finally {
       setAiLogsLoading(false);
     }
-  }, [aiEmergencyOnly, aiFeatureFilter, aiKeyword, aiStatusFilter, isAdmin]);
+  }, [aiEmergencyOnly, aiFeatureFilter, aiStatusFilter, debouncedAiKeyword, isAdmin]);
 
   const loadSystemAuditLogs = useCallback(async () => {
     if (!isAdmin) return;
     setSystemLogsLoading(true);
     setSystemLogsError(null);
     try {
-      const result = await reportApi.getSystemAuditLogs(systemKeyword);
+      const result = await reportApi.getSystemAuditLogs(debouncedSystemKeyword);
       setSystemLogs(result.data);
     } catch (error) {
       setSystemLogsError(normalizeApiError(error).message || 'Không thể tải nhật ký hệ thống.');
     } finally {
       setSystemLogsLoading(false);
     }
-  }, [isAdmin, systemKeyword]);
+  }, [debouncedSystemKeyword, isAdmin]);
 
   useEffect(() => {
     if (activeTab === 'audit' && isAdmin) {
@@ -287,12 +310,21 @@ export function AdminDashboardPage() {
   const statusBreakdown = useMemo(() => {
     if (!overview) return [];
     const total = overview.kpi.totalAppointments;
+    const knownCount =
+      overview.kpi.completedCount +
+      overview.kpi.confirmedCount +
+      overview.kpi.checkedInCount +
+      overview.kpi.pendingCount +
+      overview.kpi.cancelledCount +
+      overview.kpi.noShowCount;
+    const rejectedCount = Math.max(0, total - knownCount);
     const rows = [
       { key: 'COMPLETED', label: 'Hoàn thành', count: overview.kpi.completedCount, colorClass: 'rpt-bar-completed' },
       { key: 'CONFIRMED', label: 'Đã xác nhận', count: overview.kpi.confirmedCount, colorClass: 'rpt-bar-confirmed' },
       { key: 'CHECKED_IN', label: 'Đã check-in', count: overview.kpi.checkedInCount, colorClass: 'rpt-bar-checkedin' },
       { key: 'PENDING', label: 'Chờ xác nhận', count: overview.kpi.pendingCount, colorClass: 'rpt-bar-pending' },
       { key: 'CANCELLED', label: 'Đã hủy', count: overview.kpi.cancelledCount, colorClass: 'rpt-bar-cancelled' },
+      { key: 'REJECTED', label: 'Từ chối', count: rejectedCount, colorClass: 'rpt-bar-cancelled' },
       { key: 'NO_SHOW', label: 'Vắng mặt (No-show)', count: overview.kpi.noShowCount, colorClass: 'rpt-bar-noshow' },
     ];
     return rows.map((row) => ({

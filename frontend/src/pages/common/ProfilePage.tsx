@@ -10,6 +10,7 @@ import {
   UserCircle,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { authApi } from '../../api/authApi';
 import { patientApi } from '../../api/patientApi';
 import { AlertBanner } from '../../components/AlertBanner';
@@ -62,7 +63,8 @@ function profileToFormValues(profile: PatientProfile): UpdatePatientProfileReque
 }
 
 export function ProfilePage() {
-  const { user } = useAuth();
+  const { user, updateUserFullName, logout } = useAuth();
+  const navigate = useNavigate();
   const isPatient = user?.role === 'PATIENT';
 
   const [initialProfile, setInitialProfile] = useState<PatientProfile | null>(null);
@@ -165,6 +167,9 @@ export function ProfilePage() {
       const res = await patientApi.updateMyProfile(formValues);
       setInitialProfile(res.data);
       setFormValues(profileToFormValues(res.data));
+      if (res.data.fullName) {
+        updateUserFullName(res.data.fullName);
+      }
       if (res.isFallback) setIsFallbackMode(true);
       setProfileSuccess(
         'Cập nhật hồ sơ sức khỏe thành công. Thông tin dị ứng và bệnh nền sẽ hỗ trợ bác sĩ trong các buổi khám.',
@@ -198,7 +203,9 @@ export function ProfilePage() {
 
     try {
       const res = await authApi.changePassword(payload);
-      setPwdSuccess(res.message || 'Đổi mật khẩu thành công.');
+      setPwdSuccess(
+        `${res.message || 'Đổi mật khẩu thành công.'} Vì lý do bảo mật, các phiên đăng nhập khác đã được thu hồi — hãy đăng nhập lại bằng mật khẩu mới nếu cần.`,
+      );
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -528,7 +535,21 @@ export function ProfilePage() {
 
           {pwdSuccess && (
             <AlertBanner variant="success" title="Cập nhật mật khẩu thành công">
-              {pwdSuccess}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <span>{pwdSuccess}</span>
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={async () => {
+                      await logout();
+                      navigate('/auth/login', { replace: true });
+                    }}
+                  >
+                    Đăng nhập lại ngay
+                  </button>
+                </div>
+              </div>
             </AlertBanner>
           )}
 

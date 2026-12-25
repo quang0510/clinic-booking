@@ -161,7 +161,7 @@ class MedicalRecordServiceTest {
         when(doctorRepository.findWithDetailsByUserId(20L)).thenReturn(Optional.of(assignedDoctor));
         when(appointmentRepository.findWithDetailsById(10L)).thenReturn(Optional.of(appointment));
         when(medicalRecordRepository.existsByAppointmentId(10L)).thenReturn(false);
-        when(medicalRecordRepository.save(any(MedicalRecord.class))).thenAnswer(inv -> {
+        when(medicalRecordRepository.saveAndFlush(any(MedicalRecord.class))).thenAnswer(inv -> {
             MedicalRecord r = inv.getArgument(0);
             r.setId(500L);
             return r;
@@ -208,7 +208,7 @@ class MedicalRecordServiceTest {
         when(doctorRepository.findWithDetailsByUserId(20L)).thenReturn(Optional.of(assignedDoctor));
         when(appointmentRepository.findWithDetailsById(10L)).thenReturn(Optional.of(appointment));
         when(medicalRecordRepository.existsByAppointmentId(10L)).thenReturn(false);
-        when(medicalRecordRepository.save(any(MedicalRecord.class))).thenAnswer(inv -> {
+        when(medicalRecordRepository.saveAndFlush(any(MedicalRecord.class))).thenAnswer(inv -> {
             MedicalRecord r = inv.getArgument(0);
             r.setId(501L);
             return r;
@@ -315,7 +315,7 @@ class MedicalRecordServiceTest {
         when(doctorRepository.findWithDetailsByUserId(20L)).thenReturn(Optional.of(assignedDoctor));
         when(appointmentRepository.findWithDetailsById(10L)).thenReturn(Optional.of(appointment));
         when(medicalRecordRepository.findByAppointmentId(10L)).thenReturn(Optional.of(existing));
-        when(medicalRecordRepository.save(any(MedicalRecord.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(medicalRecordRepository.saveAndFlush(any(MedicalRecord.class))).thenAnswer(inv -> inv.getArgument(0));
         when(prescriptionRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
 
         MedicalRecordResponse response = medicalRecordService.updateMedicalRecord(10L, request, 20L, "127.0.0.1");
@@ -338,7 +338,7 @@ class MedicalRecordServiceTest {
         when(doctorRepository.findWithDetailsByUserId(20L)).thenReturn(Optional.of(assignedDoctor));
         when(appointmentRepository.findWithDetailsById(10L)).thenReturn(Optional.of(appointment));
         when(medicalRecordRepository.findByAppointmentId(10L)).thenReturn(Optional.of(existing));
-        when(medicalRecordRepository.save(any(MedicalRecord.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(medicalRecordRepository.saveAndFlush(any(MedicalRecord.class))).thenAnswer(inv -> inv.getArgument(0));
 
         MedicalRecordResponse response = medicalRecordService.updateMedicalRecord(10L, request, 20L, "127.0.0.1");
 
@@ -388,7 +388,7 @@ class MedicalRecordServiceTest {
         when(doctorRepository.findWithDetailsByUserId(20L)).thenReturn(Optional.of(assignedDoctor));
         when(appointmentRepository.findWithDetailsById(10L)).thenReturn(Optional.of(appointment));
         when(medicalRecordRepository.findByAppointmentId(10L)).thenReturn(Optional.of(existing));
-        when(medicalRecordRepository.save(any(MedicalRecord.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(medicalRecordRepository.saveAndFlush(any(MedicalRecord.class))).thenAnswer(inv -> inv.getArgument(0));
         when(prescriptionRepository.findByMedicalRecordIdOrderByIdAsc(500L)).thenReturn(List.of(existingPrescription));
 
         MedicalRecordResponse response = medicalRecordService.appendAddendum(

@@ -152,7 +152,7 @@ class AdminUserServiceTest {
         );
 
         when(userRepository.existsByEmailIgnoreCase("bs.minh@clinic.local")).thenReturn(false);
-        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> {
             User u = inv.getArgument(0);
             u.setId(55L);
             return u;
@@ -168,7 +168,7 @@ class AdminUserServiceTest {
         assertThat(response.status()).isEqualTo(UserStatus.ACTIVE);
 
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
-        verify(userRepository).save(userCaptor.capture());
+        verify(userRepository).saveAndFlush(userCaptor.capture());
         assertThat(userCaptor.getValue().getPasswordHash()).isNotEqualTo("Clinic@2026");
         assertThat(passwordEncoder.matches("Clinic@2026", userCaptor.getValue().getPasswordHash())).isTrue();
 
@@ -199,7 +199,7 @@ class AdminUserServiceTest {
         );
 
         when(userRepository.existsByEmailIgnoreCase("letan.auto@clinic.local")).thenReturn(false);
-        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> {
             User u = inv.getArgument(0);
             u.setId(56L);
             return u;
@@ -209,7 +209,7 @@ class AdminUserServiceTest {
         adminUserService.createStaffUser(request, 1L, "127.0.0.1");
 
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
-        verify(userRepository).save(userCaptor.capture());
+        verify(userRepository).saveAndFlush(userCaptor.capture());
 
         ArgumentCaptor<String> tempPasswordCaptor = ArgumentCaptor.forClass(String.class);
         verify(authEmailService).sendStaffAccountCreatedEmail(
@@ -329,7 +329,7 @@ class AdminUserServiceTest {
 
         when(userRepository.findById(10L)).thenReturn(Optional.of(doctor));
         when(userRepository.findById(1L)).thenReturn(Optional.of(adminActor));
-        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         // Khóa tài khoản -> INACTIVE & thu hồi toàn bộ refresh token
         AdminUserResponse locked = adminUserService.updateUserStatus(
@@ -398,7 +398,7 @@ class AdminUserServiceTest {
                 .build();
         when(userRepository.findById(15L)).thenReturn(Optional.of(staff));
         when(userRepository.findById(1L)).thenReturn(Optional.of(adminActor));
-        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         AdminUserResponse updated = adminUserService.updateUserRole(
                 15L,

@@ -27,10 +27,13 @@ import com.clinic.booking.security.JwtTokenType;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -42,9 +45,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -57,6 +62,9 @@ public class AuthService {
     private static final int RESET_TOKEN_BYTES = 32;
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final DateTimeFormatter PATIENT_CODE_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd");
+    // Hash BCrypt giả (cost 10) để cân bằng thời gian khi email không tồn tại (chống timing oracle)
+    private static final String DUMMY_BCRYPT_HASH =
+            "$2a$10$orHQrik41Ln0BBuWq9V0..virY8hgq3n4iiDEZ7bkiPx/nI62Dwcu";
 
     private final UserRepository userRepository;
     private final PatientRepository patientRepository;
@@ -78,6 +86,7 @@ public class AuthService {
             );
         }
 
+        String normalizedFullName = normalizeRequiredFullName(request.fullName());
         String normalizedEmail = normalizeEmail(request.email());
         if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             throw new BusinessException(
@@ -90,13 +99,22 @@ public class AuthService {
         User user = User.builder()
                 .email(normalizedEmail)
                 .passwordHash(passwordEncoder.encode(request.password()))
-                .fullName(request.fullName().trim())
+                .fullName(normalizedFullName)
                 .phone(request.phone().trim())
                 .role(Role.PATIENT)
                 .status(UserStatus.ACTIVE)
                 .failedLoginAttempts(0)
                 .build();
-        User savedUser = userRepository.save(user);
+        User savedUser;
+        try {
+            savedUser = userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "EMAIL_ALREADY_EXISTS",
+                    "Email này đã được sử dụng."
+            );
+        }
 
         String patientCode = generateUniquePatientCode();
         Patient patient = Patient.builder()
@@ -117,7 +135,9 @@ public class AuthService {
                 "Đăng ký tài khoản bệnh nhân mới với mã hồ sơ " + patientCode
         );
 
-        authEmailService.sendWelcomeEmail(savedUser.getEmail(), savedUser.getFullName(), patientCode);
+        String targetEmail = savedUser.getEmail();
+        String targetName = savedUser.getFullName();
+        runAfterCommit(() -> authEmailService.sendWelcomeEmail(targetEmail, targetName, patientCode));
 
         return new RegisterResponse(
                 savedUser.getId(),
@@ -135,8 +155,10 @@ public class AuthService {
         String normalizedEmail = normalizeEmail(request.email());
         LocalDateTime now = LocalDateTime.now(clinicClock);
 
-        User user = userRepository.findByEmailIgnoreCase(normalizedEmail).orElse(null);
+        User user = findUserForLogin(normalizedEmail).orElse(null);
         if (user == null) {
+            // Thực hiện so sánh BCrypt giả để tránh timing oracle phát hiện email tồn tại
+            passwordEncoder.matches(request.password(), DUMMY_BCRYPT_HASH);
             systemAuditService.record(
                     null,
                     "LOGIN_FAILED",
@@ -221,6 +243,18 @@ public class AuthService {
             String rawFullName,
             String clientIp
     ) {
+        return authenticateOAuth2Patient(provider, providerId, rawEmail, rawFullName, true, clientIp);
+    }
+
+    @Transactional
+    public AuthResponse authenticateOAuth2Patient(
+            AuthProvider provider,
+            String providerId,
+            String rawEmail,
+            String rawFullName,
+            boolean emailVerified,
+            String clientIp
+    ) {
         if (rawEmail == null || rawEmail.isBlank()) {
             throw new BusinessException(
                     HttpStatus.BAD_REQUEST,
@@ -230,26 +264,42 @@ public class AuthService {
         }
 
         String normalizedEmail = normalizeEmail(rawEmail);
-        String resolvedFullName = (rawFullName == null || rawFullName.isBlank())
-                ? normalizedEmail.substring(0, normalizedEmail.indexOf('@'))
-                : rawFullName.trim();
+        String trimmedProviderId = providerId != null ? providerId.trim() : null;
+        String resolvedFullName;
+        if (rawFullName == null || rawFullName.isBlank()) {
+            int atIndex = normalizedEmail.indexOf('@');
+            resolvedFullName = atIndex > 0 ? normalizedEmail.substring(0, atIndex) : normalizedEmail;
+        } else {
+            resolvedFullName = rawFullName.trim();
+        }
         if (resolvedFullName.length() > 100) {
             resolvedFullName = resolvedFullName.substring(0, 100);
         }
+        if (resolvedFullName.length() < 2) {
+            resolvedFullName = "Bệnh nhân";
+        }
 
         LocalDateTime now = LocalDateTime.now(clinicClock);
-        User user = userRepository.findByEmailIgnoreCase(normalizedEmail).orElse(null);
+
+        // Ưu tiên tra cứu theo cặp (authProvider, providerId) để tránh mất tài khoản khi đổi email hoặc bị chiếm tài khoản qua provider khác
+        User user = null;
+        if (trimmedProviderId != null && !trimmedProviderId.isBlank()) {
+            user = userRepository.findByAuthProviderAndProviderId(provider, trimmedProviderId).orElse(null);
+        }
+        if (user == null) {
+            user = userRepository.findByEmailIgnoreCase(normalizedEmail).orElse(null);
+        }
 
         if (user == null) {
             User newUser = User.builder()
                     .email(normalizedEmail)
                     .passwordHash(passwordEncoder.encode(generateSecureResetToken()))
                     .fullName(resolvedFullName)
-                    .phone("0000000000")
+                    .phone("")
                     .role(Role.PATIENT)
                     .status(UserStatus.ACTIVE)
                     .authProvider(provider)
-                    .providerId(providerId)
+                    .providerId(trimmedProviderId)
                     .failedLoginAttempts(0)
                     .lastLoginAt(now)
                     .build();
@@ -260,7 +310,7 @@ public class AuthService {
                     .user(user)
                     .patientCode(patientCode)
                     .fullName(user.getFullName())
-                    .phone(user.getPhone())
+                    .phone("")
                     .bloodType("UNKNOWN")
                     .build();
             patientRepository.save(patient);
@@ -273,6 +323,10 @@ public class AuthService {
                     clientIp,
                     "Đăng ký bệnh nhân qua " + provider.name() + " với mã hồ sơ " + patientCode
             );
+
+            String targetEmail = user.getEmail();
+            String targetName = user.getFullName();
+            runAfterCommit(() -> authEmailService.sendWelcomeEmail(targetEmail, targetName, patientCode));
         } else {
             if (user.getRole() != Role.PATIENT) {
                 throw new BusinessException(
@@ -297,12 +351,43 @@ public class AuthService {
                 );
             }
 
-            if (user.getAuthProvider() == null || user.getAuthProvider() == AuthProvider.LOCAL) {
+            AuthProvider existingProvider = user.getAuthProvider() != null ? user.getAuthProvider() : AuthProvider.LOCAL;
+            String existingProviderId = user.getProviderId();
+
+            if (existingProvider == AuthProvider.LOCAL) {
+                // Chỉ cho phép liên kết tự động với tài khoản LOCAL khi email đã được nhà cung cấp xác minh
+                if (!emailVerified) {
+                    throw new BusinessException(
+                            HttpStatus.FORBIDDEN,
+                            "OAUTH2_EMAIL_NOT_VERIFIED",
+                            "Email từ " + provider.name() + " chưa được xác minh nên không thể tự động liên kết với tài khoản sẵn có. Vui lòng đăng nhập bằng mật khẩu."
+                    );
+                }
                 user.setAuthProvider(provider);
+                if (trimmedProviderId != null && !trimmedProviderId.isBlank()) {
+                    user.setProviderId(trimmedProviderId);
+                }
+            } else {
+                boolean providerDiffers = existingProvider != provider;
+                boolean providerIdDiffers = existingProviderId != null
+                        && !existingProviderId.isBlank()
+                        && trimmedProviderId != null
+                        && !trimmedProviderId.isBlank()
+                        && !existingProviderId.equals(trimmedProviderId);
+                if (providerDiffers || providerIdDiffers) {
+                    throw new BusinessException(
+                            HttpStatus.FORBIDDEN,
+                            "OAUTH2_PROVIDER_MISMATCH",
+                            "Email này đã được liên kết với phương thức đăng nhập " + existingProvider.name()
+                                    + ". Vui lòng đăng nhập đúng phương thức đã đăng ký."
+                    );
+                }
+                if ((existingProviderId == null || existingProviderId.isBlank())
+                        && trimmedProviderId != null && !trimmedProviderId.isBlank()) {
+                    user.setProviderId(trimmedProviderId);
+                }
             }
-            if (providerId != null && !providerId.isBlank() && (user.getProviderId() == null || user.getProviderId().isBlank())) {
-                user.setProviderId(providerId);
-            }
+
             user.setFailedLoginAttempts(0);
             user.setFirstFailedLoginAt(null);
             user.setLockedUntil(null);
@@ -322,7 +407,7 @@ public class AuthService {
         return issueSessionTokens(user, now);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = BusinessException.class)
     public AuthResponse refreshToken(String rawRefreshToken, String clientIp) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
             throw invalidRefreshTokenException();
@@ -343,7 +428,7 @@ public class AuthService {
         LocalDateTime now = LocalDateTime.now(clinicClock);
         String tokenHash = sha256Hex(rawRefreshToken);
 
-        RefreshToken storedToken = refreshTokenRepository.findByTokenHash(tokenHash)
+        RefreshToken storedToken = findRefreshTokenForRotation(tokenHash)
                 .orElseThrow(this::invalidRefreshTokenException);
 
         User user = storedToken.getUser();
@@ -359,7 +444,23 @@ public class AuthService {
             );
         }
 
-        if (storedToken.isRevoked() || storedToken.isExpired(now)) {
+        if (storedToken.isRevoked()) {
+            // Phát hiện tái sử dụng Refresh Token đã thu hồi -> thu hồi toàn bộ phiên của tài khoản
+            refreshTokenRepository.revokeAllActiveByUserId(user.getId(), now);
+            user.setTokensValidAfter(nextTokensValidAfter(now));
+            userRepository.save(user);
+            systemAuditService.record(
+                    user,
+                    "TOKEN_REUSE_DETECTED",
+                    "REFRESH_TOKEN",
+                    storedToken.getTokenId(),
+                    clientIp,
+                    "Phát hiện tái sử dụng Refresh Token đã thu hồi; đã vô hiệu hóa toàn bộ phiên đăng nhập."
+            );
+            throw invalidRefreshTokenException();
+        }
+
+        if (storedToken.isExpired(now)) {
             throw invalidRefreshTokenException();
         }
 
@@ -392,6 +493,7 @@ public class AuthService {
         LocalDateTime now = LocalDateTime.now(clinicClock);
         User actor = null;
         String targetId = null;
+        boolean matchedActiveToken = false;
 
         if (rawRefreshToken != null && !rawRefreshToken.isBlank()) {
             String tokenHash = sha256Hex(rawRefreshToken);
@@ -400,28 +502,44 @@ public class AuthService {
                 if (!storedToken.isRevoked()) {
                     storedToken.revoke(now);
                     refreshTokenRepository.save(storedToken);
+                    matchedActiveToken = true;
                 }
                 actor = storedToken.getUser();
                 targetId = storedToken.getTokenId();
             }
-        } else if (authenticatedUserId != null) {
+        }
+
+        // Nếu người dùng đã xác thực nhưng gửi kèm token cũ/không khớp hoặc không gửi refreshToken -> vẫn thu hồi toàn bộ phiên
+        if (authenticatedUserId != null && !matchedActiveToken) {
             refreshTokenRepository.revokeAllActiveByUserId(authenticatedUserId, now);
-            actor = userRepository.findById(authenticatedUserId).orElse(null);
-            targetId = String.valueOf(authenticatedUserId);
+            if (actor == null) {
+                actor = userRepository.findById(authenticatedUserId).orElse(null);
+            }
+            if (targetId == null) {
+                targetId = String.valueOf(authenticatedUserId);
+            }
         }
 
         if (actor == null && authenticatedUserId != null) {
             actor = userRepository.findById(authenticatedUserId).orElse(null);
         }
 
-        systemAuditService.record(
-                actor,
-                "LOGOUT",
-                "REFRESH_TOKEN",
-                targetId,
-                clientIp,
-                "Đăng xuất và thu hồi phiên đăng nhập"
-        );
+        if (actor != null) {
+            actor.setTokensValidAfter(nextTokensValidAfter(now));
+            userRepository.save(actor);
+        }
+
+        // Tránh spam system_audit_logs với các request logout ẩn danh không kèm token hợp lệ
+        if (actor != null || targetId != null) {
+            systemAuditService.record(
+                    actor,
+                    "LOGOUT",
+                    "REFRESH_TOKEN",
+                    targetId,
+                    clientIp,
+                    "Đăng xuất và thu hồi phiên đăng nhập"
+            );
+        }
     }
 
     @Transactional
@@ -467,6 +585,7 @@ public class AuthService {
 
         LocalDateTime now = LocalDateTime.now(clinicClock);
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setTokensValidAfter(nextTokensValidAfter(now));
         userRepository.save(user);
 
         refreshTokenRepository.revokeAllActiveByUserId(user.getId(), now);
@@ -504,7 +623,9 @@ public class AuthService {
                             .build();
                     passwordResetTokenRepository.save(resetToken);
 
-                    authEmailService.sendPasswordResetEmail(user.getEmail(), user.getFullName(), rawToken);
+                    String targetEmail = user.getEmail();
+                    String targetName = user.getFullName();
+                    runAfterCommit(() -> authEmailService.sendPasswordResetEmail(targetEmail, targetName, rawToken));
 
                     systemAuditService.record(
                             user,
@@ -553,6 +674,7 @@ public class AuthService {
         user.setFailedLoginAttempts(0);
         user.setFirstFailedLoginAt(null);
         user.setLockedUntil(null);
+        user.setTokensValidAfter(nextTokensValidAfter(now));
         userRepository.save(user);
 
         resetToken.markUsed(now);
@@ -570,6 +692,22 @@ public class AuthService {
         );
 
         return new MessageResponse("Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới.");
+    }
+
+    private Optional<User> findUserForLogin(String normalizedEmail) {
+        Optional<User> locked = userRepository.findByEmailIgnoreCaseForUpdate(normalizedEmail);
+        if (locked != null && locked.isPresent()) {
+            return locked;
+        }
+        return userRepository.findByEmailIgnoreCase(normalizedEmail);
+    }
+
+    private Optional<RefreshToken> findRefreshTokenForRotation(String tokenHash) {
+        Optional<RefreshToken> locked = refreshTokenRepository.findByTokenHashForUpdate(tokenHash);
+        if (locked != null && locked.isPresent()) {
+            return locked;
+        }
+        return refreshTokenRepository.findByTokenHash(tokenHash);
     }
 
     private void handleFailedLogin(User user, LocalDateTime now, String clientIp) {
@@ -650,13 +788,46 @@ public class AuthService {
     private String generateUniquePatientCode() {
         String datePart = LocalDate.now(clinicClock).format(PATIENT_CODE_DATE_FORMAT);
         String prefix = "PAT-" + datePart + "-";
-        long sequence = patientRepository.countByPatientCodeStartingWith(prefix) + 1;
+        Long seqValue = patientRepository.nextPatientCodeSequence();
+        long sequence = (seqValue != null && seqValue > 0)
+                ? seqValue
+                : patientRepository.countByPatientCodeStartingWith(prefix) + 1;
         String code = prefix + String.format("%04d", sequence);
         while (patientRepository.existsByPatientCode(code)) {
             sequence++;
             code = prefix + String.format("%04d", sequence);
         }
         return code;
+    }
+
+    private String normalizeRequiredFullName(String fullName) {
+        String trimmed = fullName == null ? "" : fullName.trim();
+        if (trimmed.length() < 2 || trimmed.length() > 100) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "VALIDATION_ERROR",
+                    "Họ tên phải có độ dài từ 2 đến 100 ký tự."
+            );
+        }
+        return trimmed;
+    }
+
+    private LocalDateTime nextTokensValidAfter(LocalDateTime now) {
+        // Cộng 1ms trên mốc cắt mili-giây để Access Token cấp cùng mili-giây trước khi logout/đổi MK bị từ chối ngay lập tức
+        return now.truncatedTo(ChronoUnit.MILLIS).plusNanos(1_000_000L);
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     private long calculateRemainingLockMinutes(LocalDateTime now, LocalDateTime lockedUntil) {

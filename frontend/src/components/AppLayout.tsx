@@ -38,6 +38,8 @@ function getRoleNavItems(role: Role): NavItem[] {
     case 'RECEPTIONIST':
       return [
         { to: '/receptionist/desk', label: 'Quầy điều phối Lễ tân', icon: <ClipboardList size={18} /> },
+        { to: '/admin/management', label: 'Ca làm việc & Lịch nghỉ', icon: <Settings size={18} /> },
+        { to: '/admin/dashboard', label: 'Báo cáo & Thống kê', icon: <BarChart3 size={18} /> },
       ];
     case 'DOCTOR':
       return [

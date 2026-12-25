@@ -21,11 +21,15 @@ import com.clinic.booking.repository.DoctorRepository;
 import com.clinic.booking.repository.MedicalRecordRepository;
 import com.clinic.booking.repository.PatientRepository;
 import com.clinic.booking.repository.PrescriptionRepository;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,9 +38,12 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -45,6 +52,15 @@ public class MedicalRecordService {
 
     public static final long EDIT_LOCK_HOURS = 24L;
     private static final DateTimeFormatter ADDENDUM_TIME_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+    private static final Set<AppointmentStatus> AUTHORIZED_EMR_APPOINTMENT_STATUSES = EnumSet.of(
+            AppointmentStatus.CONFIRMED,
+            AppointmentStatus.CHECKED_IN,
+            AppointmentStatus.COMPLETED
+    );
+    private static final Sort EMR_HISTORY_SORT = Sort.by(
+            Sort.Order.desc("visitDate"),
+            Sort.Order.desc("id")
+    );
 
     private final MedicalRecordRepository medicalRecordRepository;
     private final PrescriptionRepository prescriptionRepository;
@@ -100,7 +116,17 @@ public class MedicalRecordService {
                 .updatedAt(now)
                 .build();
 
-        MedicalRecord savedRecord = medicalRecordRepository.save(record);
+        MedicalRecord savedRecord;
+        try {
+            savedRecord = medicalRecordRepository.saveAndFlush(record);
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "MEDICAL_RECORD_ALREADY_EXISTS",
+                    "Lịch khám này đã có hồ sơ bệnh án. Vui lòng sử dụng thao tác cập nhật (PUT)."
+            );
+        }
+
         List<Prescription> savedPrescriptions = savePrescriptions(savedRecord, request.prescriptions());
 
         eventPublisher.publishEvent(new MedicalRecordChangedEvent(
@@ -155,7 +181,7 @@ public class MedicalRecordService {
         record.setFollowUpDate(request.followUpDate());
         record.setUpdatedAt(now);
 
-        MedicalRecord savedRecord = medicalRecordRepository.save(record);
+        MedicalRecord savedRecord = medicalRecordRepository.saveAndFlush(record);
 
         prescriptionRepository.deleteByMedicalRecordId(savedRecord.getId());
         prescriptionRepository.flush();
@@ -212,7 +238,7 @@ public class MedicalRecordService {
         }
         record.setUpdatedAt(now);
 
-        MedicalRecord savedRecord = medicalRecordRepository.save(record);
+        MedicalRecord savedRecord = medicalRecordRepository.saveAndFlush(record);
         List<Prescription> prescriptions = prescriptionRepository.findByMedicalRecordIdOrderByIdAsc(savedRecord.getId());
 
         eventPublisher.publishEvent(new MedicalRecordChangedEvent(
@@ -245,6 +271,12 @@ public class MedicalRecordService {
         LocalDateTime now = LocalDateTime.now(clinicClock);
         Appointment appointment = resolveAppointment(appointmentId);
         Doctor doctorViewer = authorizeEmrViewerForPatient(appointment.getPatient().getId(), actorUserId, actorRole, false);
+
+        if (actorRole == Role.PATIENT && appointment.getStatus() != AppointmentStatus.COMPLETED) {
+            throw new ResourceNotFoundException(
+                    "Hồ sơ bệnh án chỉ có thể xem sau khi buổi khám đã hoàn thành."
+            );
+        }
 
         MedicalRecord record = medicalRecordRepository.findWithDetailsByAppointmentId(appointmentId)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -307,12 +339,22 @@ public class MedicalRecordService {
         Doctor doctorViewer = authorizeEmrViewerForPatient(patientId, actorUserId, actorRole, true);
 
         LocalDateTime now = LocalDateTime.now(clinicClock);
-        Page<MedicalRecord> recordPage = medicalRecordRepository.findPatientMedicalHistory(
-                patientId,
-                fromDate,
-                toDate,
-                pageable
-        );
+        Specification<MedicalRecord> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("patient").get("id"), patientId));
+            if (fromDate != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("visitDate"), fromDate));
+            }
+            if (toDate != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("visitDate"), toDate));
+            }
+            if (actorRole == Role.PATIENT) {
+                predicates.add(cb.equal(root.get("appointment").get("status"), AppointmentStatus.COMPLETED));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+
+        Page<MedicalRecord> recordPage = medicalRecordRepository.findAll(spec, pageable);
 
         List<MedicalRecord> records = recordPage.getContent();
         Map<Long, List<Prescription>> prescriptionsByRecordId = loadPrescriptionsByRecordIds(records);
@@ -375,10 +417,8 @@ public class MedicalRecordService {
     /**
      * Kiểm tra phân quyền xem hồ sơ bệnh án theo BR-18 & FR-EMR-02:
      * - PATIENT: chỉ xem được hồ sơ của chính mình (kiểm tra trước khi tra DB bệnh nhân để chống IDOR enumeration).
-     * - DOCTOR: chỉ xem được hồ sơ của bệnh nhân có lịch khám với mình (hoặc từng được bác sĩ lập hồ sơ bệnh án).
+     * - DOCTOR: chỉ xem được hồ sơ của bệnh nhân có lịch khám hợp lệ (CONFIRMED/CHECKED_IN/COMPLETED) với mình hoặc từng được bác sĩ lập hồ sơ bệnh án.
      * - RECEPTIONIST / ADMIN / vai trò khác: bị chặn tuyệt đối (403 Forbidden).
-     *
-     * @return Doctor entity nếu người xem là DOCTOR (để ghi audit log), ngược lại trả null nếu là PATIENT.
      */
     private Doctor authorizeEmrViewerForPatient(
             Long targetPatientId,
@@ -403,13 +443,16 @@ public class MedicalRecordService {
             if (verifyPatientExistsForDoctor && !patientRepository.existsById(targetPatientId)) {
                 throw new ResourceNotFoundException("Không tìm thấy bệnh nhân #" + targetPatientId + ".");
             }
-            boolean hasRelationship = appointmentRepository.existsByPatientIdAndDoctorId(targetPatientId, currentDoctor.getId())
-                    || medicalRecordRepository.existsByPatientIdAndDoctorId(targetPatientId, currentDoctor.getId());
+            boolean hasRelationship = appointmentRepository.existsByPatientIdAndDoctorIdAndStatusIn(
+                    targetPatientId,
+                    currentDoctor.getId(),
+                    AUTHORIZED_EMR_APPOINTMENT_STATUSES
+            ) || medicalRecordRepository.existsByPatientIdAndDoctorId(targetPatientId, currentDoctor.getId());
             if (!hasRelationship) {
                 throw new BusinessException(
                         HttpStatus.FORBIDDEN,
                         "FORBIDDEN_EMR_ACCESS",
-                        "Bác sĩ chỉ được xem hồ sơ bệnh án của bệnh nhân có lịch khám với mình."
+                        "Bác sĩ chỉ được xem hồ sơ bệnh án của bệnh nhân có lịch khám hợp lệ với mình."
                 );
             }
             return currentDoctor;
@@ -447,7 +490,7 @@ public class MedicalRecordService {
                     "Kích thước trang (size) phải từ 1 đến 100."
             );
         }
-        return PageRequest.of(page, size);
+        return PageRequest.of(page, size, EMR_HISTORY_SORT);
     }
 
     private Map<Long, List<Prescription>> loadPrescriptionsByRecordIds(List<MedicalRecord> records) {

@@ -19,7 +19,7 @@ public record CreateWalkInPatientRequest(
 
         @NotBlank(message = "Số điện thoại không được để trống.")
         @Pattern(
-                regexp = "^(0|\\+84)[0-9]{9,10}$",
+                regexp = "^(0|\\+84)[35789][0-9]{8}$",
                 message = "Số điện thoại không đúng định dạng Việt Nam (VD: 0912345678 hoặc +84912345678)."
         )
         String phone,
@@ -41,7 +41,7 @@ public record CreateWalkInPatientRequest(
         String emergencyContactName,
 
         @Pattern(
-                regexp = "^$|(0|\\+84)[0-9]{9,10}$",
+                regexp = "^$|^(0|\\+84)[35789][0-9]{8}$",
                 message = "Số điện thoại liên hệ khẩn cấp không đúng định dạng Việt Nam."
         )
         String emergencyContactPhone

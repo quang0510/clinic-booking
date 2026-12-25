@@ -110,7 +110,7 @@ class AuthServiceTest {
         );
 
         when(userRepository.existsByEmailIgnoreCase("an.nguyen@example.com")).thenReturn(false);
-        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> {
             User u = inv.getArgument(0);
             u.setId(101L);
             return u;
@@ -132,7 +132,7 @@ class AuthServiceTest {
         assertThat(response.role()).isEqualTo(Role.PATIENT);
 
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
-        verify(userRepository).save(userCaptor.capture());
+        verify(userRepository).saveAndFlush(userCaptor.capture());
         assertThat(userCaptor.getValue().getPasswordHash()).isNotEqualTo("Abc@12345");
         assertThat(passwordEncoder.matches("Abc@12345", userCaptor.getValue().getPasswordHash())).isTrue();
 

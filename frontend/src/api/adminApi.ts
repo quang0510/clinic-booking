@@ -53,8 +53,7 @@ function unwrapList<T>(raw: T[] | PageLike<T>): T[] {
 function shouldUseAdminFallback(error: unknown): boolean {
   if (!axios.isAxiosError(error)) return false;
   if (!error.response) return true;
-  const status = error.response.status;
-  return status === 404 || status === 405 || status === 501;
+  return error.response.status === 501;
 }
 
 export const adminApi = {

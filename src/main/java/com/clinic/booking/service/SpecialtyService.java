@@ -4,14 +4,18 @@ import com.clinic.booking.dto.SpecialtyResponse;
 import com.clinic.booking.dto.specialty.AdminSpecialtyResponse;
 import com.clinic.booking.dto.specialty.SaveSpecialtyRequest;
 import com.clinic.booking.dto.specialty.UpdateSpecialtyStatusRequest;
+import com.clinic.booking.entity.DoctorStatus;
 import com.clinic.booking.entity.Specialty;
 import com.clinic.booking.entity.User;
+import com.clinic.booking.entity.UserStatus;
 import com.clinic.booking.exception.BusinessException;
 import com.clinic.booking.exception.ResourceNotFoundException;
 import com.clinic.booking.repository.DoctorRepository;
 import com.clinic.booking.repository.SpecialtyRepository;
 import com.clinic.booking.repository.UserRepository;
+import com.clinic.booking.util.SqlLikeUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +25,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Service
@@ -52,10 +57,12 @@ public class SpecialtyService {
     @Transactional(readOnly = true)
     public SpecialtyResponse getPublicSpecialtyById(Long id) {
         Specialty specialty = specialtyRepository.findById(id)
+                .filter(s -> Boolean.TRUE.equals(s.getIsActive()))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chuyên khoa."));
-        long activeDoctorCount = doctorRepository.countBySpecialtyIdAndStatus(
+        long activeDoctorCount = doctorRepository.countActiveBookableDoctorsBySpecialtyId(
                 specialty.getId(),
-                com.clinic.booking.entity.DoctorStatus.ACTIVE
+                DoctorStatus.ACTIVE,
+                UserStatus.ACTIVE
         );
         return new SpecialtyResponse(
                 specialty.getId(),
@@ -100,9 +107,10 @@ public class SpecialtyService {
             Long actorUserId,
             String clientIp
     ) {
-        String code = request.code().trim().toUpperCase();
+        String code = request.code().trim().toUpperCase(Locale.ROOT);
         String name = request.name().trim();
         String description = request.description().trim();
+        validateTrimmedFields(code, name, description);
 
         if (specialtyRepository.existsByCodeIgnoreCase(code)) {
             throw new BusinessException(
@@ -126,7 +134,16 @@ public class SpecialtyService {
                 .isActive(request.isActive() != null ? request.isActive() : Boolean.TRUE)
                 .build();
 
-        Specialty saved = specialtyRepository.save(specialty);
+        Specialty saved;
+        try {
+            saved = specialtyRepository.saveAndFlush(specialty);
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "SPECIALTY_ALREADY_EXISTS",
+                    "Mã hoặc tên chuyên khoa đã tồn tại trong hệ thống."
+            );
+        }
 
         User actor = resolveActor(actorUserId);
         systemAuditService.record(
@@ -149,9 +166,10 @@ public class SpecialtyService {
             String clientIp
     ) {
         Specialty specialty = findSpecialtyOrThrow(id);
-        String code = request.code().trim().toUpperCase();
+        String code = request.code().trim().toUpperCase(Locale.ROOT);
         String name = request.name().trim();
         String description = request.description().trim();
+        validateTrimmedFields(code, name, description);
 
         if (specialtyRepository.existsByCodeIgnoreCaseAndIdNot(code, id)) {
             throw new BusinessException(
@@ -179,7 +197,16 @@ public class SpecialtyService {
             specialty.setIsActive(request.isActive());
         }
 
-        Specialty saved = specialtyRepository.save(specialty);
+        Specialty saved;
+        try {
+            saved = specialtyRepository.saveAndFlush(specialty);
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "SPECIALTY_ALREADY_EXISTS",
+                    "Mã hoặc tên chuyên khoa đã tồn tại trong hệ thống."
+            );
+        }
 
         User actor = resolveActor(actorUserId);
         systemAuditService.record(
@@ -209,7 +236,7 @@ public class SpecialtyService {
         }
 
         specialty.setIsActive(targetActive);
-        Specialty saved = specialtyRepository.save(specialty);
+        Specialty saved = specialtyRepository.saveAndFlush(specialty);
 
         User actor = resolveActor(actorUserId);
         systemAuditService.record(
@@ -222,6 +249,30 @@ public class SpecialtyService {
         );
 
         return toAdminResponse(saved);
+    }
+
+    private void validateTrimmedFields(String code, String name, String description) {
+        if (code.length() < 2 || code.length() > 50 || !code.matches("^[A-Z0-9_]+$")) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_SPECIALTY_CODE",
+                    "Mã chuyên khoa phải từ 2 đến 50 ký tự (chỉ gồm A-Z, 0-9, dấu gạch dưới)."
+            );
+        }
+        if (name.length() < 2 || name.length() > 100) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_SPECIALTY_NAME",
+                    "Tên chuyên khoa phải từ 2 đến 100 ký tự."
+            );
+        }
+        if (description.length() < 10 || description.length() > 1000) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_SPECIALTY_DESCRIPTION",
+                    "Mô tả chuyên khoa phải từ 10 đến 1000 ký tự."
+            );
+        }
     }
 
     private void assertNoUpcomingAppointments(Specialty specialty) {
@@ -238,7 +289,7 @@ public class SpecialtyService {
                     "SPECIALTY_HAS_UPCOMING_APPOINTMENTS",
                     "Không thể ngừng hoạt động chuyên khoa '" + specialty.getName()
                             + "' vì đang có " + upcomingCount
-                            + " lịch khám PENDING/CONFIRMED trong tương lai (BR-06). Vui lòng xử lý hoặc hủy các lịch khám này trước."
+                            + " lịch khám PENDING/CONFIRMED/CHECKED_IN đang diễn ra hoặc trong tương lai (BR-06). Vui lòng xử lý hoặc hủy các lịch khám này trước."
             );
         }
     }
@@ -288,7 +339,7 @@ public class SpecialtyService {
                     "Từ khóa tìm kiếm không được vượt quá 100 ký tự."
             );
         }
-        return trimmed.isEmpty() ? null : trimmed;
+        return trimmed.isEmpty() ? null : SqlLikeUtils.escapeLike(trimmed);
     }
 
     private Map<Long, Long> toCountMap(List<Object[]> rows) {

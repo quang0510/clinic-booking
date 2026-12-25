@@ -2,6 +2,7 @@ package com.clinic.booking.dto.emr;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
@@ -30,7 +31,6 @@ public record SaveMedicalRecordRequest(
 
         LocalDate followUpDate,
 
-        @Valid
-        List<PrescriptionItemRequest> prescriptions
+        List<@NotNull(message = "Mục thuốc trong đơn không được để trống.") @Valid PrescriptionItemRequest> prescriptions
 ) {
 }

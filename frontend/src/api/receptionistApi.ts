@@ -33,8 +33,7 @@ import { httpClient } from './httpClient';
 function shouldUseFallback(error: unknown): boolean {
   if (!axios.isAxiosError(error)) return false;
   if (!error.response) return true;
-  const status = error.response.status;
-  return status === 404 || status === 405 || status === 501;
+  return error.response.status === 501;
 }
 
 function unwrapList<T>(raw: T[] | { content?: T[]; items?: T[] }): T[] {
@@ -49,7 +48,7 @@ export const receptionistApi = {
     filter?: ReceptionistAppointmentFilter,
   ): Promise<DataResult<ReceptionistAppointmentItem[]>> {
     try {
-      const params: Record<string, string | number> = {};
+      const params: Record<string, string | number> = { page: 0, size: 100 };
       if (filter?.date) params.date = filter.date;
       if (filter?.status && filter.status !== 'ALL') params.status = filter.status;
       if (filter?.doctorId) params.doctorId = filter.doctorId;
@@ -236,7 +235,7 @@ export const receptionistApi = {
 
   async searchPatients(keyword?: string): Promise<DataResult<ReceptionistPatientItem[]>> {
     try {
-      const params: Record<string, string> = {};
+      const params: Record<string, string | number> = { page: 0, size: 100 };
       if (keyword?.trim()) params.keyword = keyword.trim();
 
       const { data } = await httpClient.get<

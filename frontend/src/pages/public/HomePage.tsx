@@ -53,6 +53,22 @@ export function HomePage() {
   const maxDate = getClinicDateISO(30);
 
   useEffect(() => {
+    const rawSpecialtyId = searchParams.get('specialtyId');
+    const parsedSpecialtyId = rawSpecialtyId ? Number(rawSpecialtyId) : undefined;
+    const nextSpecialtyId =
+      parsedSpecialtyId !== undefined && Number.isFinite(parsedSpecialtyId)
+        ? parsedSpecialtyId
+        : undefined;
+    const nextKeyword = searchParams.get('keyword') ?? '';
+    const nextDate = searchParams.get('date') ?? '';
+
+    setSelectedSpecialtyId((prev) => (prev === nextSpecialtyId ? prev : nextSpecialtyId));
+    setKeywordInput((prev) => (prev === nextKeyword ? prev : nextKeyword));
+    setAppliedKeyword((prev) => (prev === nextKeyword ? prev : nextKeyword));
+    setSelectedDate((prev) => (prev === nextDate ? prev : nextDate));
+  }, [searchParams]);
+
+  useEffect(() => {
     let active = true;
     setLoadingSpecialties(true);
 
@@ -369,7 +385,8 @@ export function HomePage() {
                           nghiệm
                         </span>
                         <span>
-                          <Building2 size={14} aria-hidden="true" /> Phòng {doctor.roomNumber}
+                          <Building2 size={14} aria-hidden="true" /> Phòng{' '}
+                          {doctor.roomNumber || 'Đang cập nhật'}
                         </span>
                       </div>
                     </div>

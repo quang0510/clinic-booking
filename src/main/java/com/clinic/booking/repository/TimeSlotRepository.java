@@ -1,8 +1,10 @@
 package com.clinic.booking.repository;
 
 import com.clinic.booking.entity.TimeSlot;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,6 +17,17 @@ public interface TimeSlotRepository extends JpaRepository<TimeSlot, Long> {
 
     @EntityGraph(attributePaths = {"doctor", "doctor.user", "doctor.specialty"})
     Optional<TimeSlot> findWithDoctorDetailsById(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT ts FROM TimeSlot ts
+            JOIN FETCH ts.doctor d
+            JOIN FETCH d.user
+            JOIN FETCH d.specialty
+            LEFT JOIN FETCH ts.schedule
+            WHERE ts.id = :id
+            """)
+    Optional<TimeSlot> findByIdForUpdate(@Param("id") Long id);
 
     List<TimeSlot> findByScheduleIdOrderByStartTimeAsc(Long scheduleId);
 

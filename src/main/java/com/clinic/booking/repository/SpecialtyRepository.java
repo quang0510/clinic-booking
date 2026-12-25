@@ -28,9 +28,9 @@ public interface SpecialtyRepository extends JpaRepository<Specialty, Long> {
             SELECT s FROM Specialty s
             WHERE (:isActive IS NULL OR s.isActive = :isActive)
               AND (:keyword IS NULL OR :keyword = ''
-                   OR LOWER(s.code) LIKE LOWER(CONCAT('%', :keyword, '%'))
-                   OR LOWER(s.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
-                   OR LOWER(s.description) LIKE LOWER(CONCAT('%', :keyword, '%')))
+                   OR LOWER(s.code) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+                   OR LOWER(s.name) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+                   OR LOWER(s.description) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\')
             ORDER BY s.name ASC
             """)
     List<Specialty> searchSpecialties(
@@ -44,8 +44,8 @@ public interface SpecialtyRepository extends JpaRepository<Specialty, Long> {
             JOIN doctors d ON a.doctor_id = d.id
             JOIN time_slots ts ON a.time_slot_id = ts.id
             WHERE d.specialty_id = :specialtyId
-              AND a.status IN ('PENDING', 'CONFIRMED')
-              AND (ts.slot_date > :today OR (ts.slot_date = :today AND ts.start_time > :nowTime))
+              AND a.status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
+              AND (ts.slot_date > :today OR (ts.slot_date = :today AND ts.end_time > :nowTime))
             """, nativeQuery = true)
     long countUpcomingAppointmentsBySpecialtyId(
             @Param("specialtyId") Long specialtyId,
@@ -58,8 +58,8 @@ public interface SpecialtyRepository extends JpaRepository<Specialty, Long> {
             FROM appointments a
             JOIN doctors d ON a.doctor_id = d.id
             JOIN time_slots ts ON a.time_slot_id = ts.id
-            WHERE a.status IN ('PENDING', 'CONFIRMED')
-              AND (ts.slot_date > :today OR (ts.slot_date = :today AND ts.start_time > :nowTime))
+            WHERE a.status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
+              AND (ts.slot_date > :today OR (ts.slot_date = :today AND ts.end_time > :nowTime))
             GROUP BY d.specialty_id
             """, nativeQuery = true)
     List<Object[]> countUpcomingAppointmentsGroupedBySpecialty(

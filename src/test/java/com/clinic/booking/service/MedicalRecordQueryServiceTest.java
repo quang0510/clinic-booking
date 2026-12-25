@@ -29,6 +29,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 
 import java.time.Clock;
@@ -41,6 +43,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -175,8 +178,8 @@ class MedicalRecordQueryServiceTest {
 
         when(doctorRepository.findWithDetailsByUserId(10L)).thenReturn(Optional.of(assignedDoctor));
         when(patientRepository.existsById(200L)).thenReturn(true);
-        when(appointmentRepository.existsByPatientIdAndDoctorId(200L, 100L)).thenReturn(true);
-        when(medicalRecordRepository.findPatientMedicalHistory(eq(200L), eq(null), eq(null), eq(PageRequest.of(0, 20))))
+        when(appointmentRepository.existsByPatientIdAndDoctorIdAndStatusIn(eq(200L), eq(100L), anyCollection())).thenReturn(true);
+        when(medicalRecordRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(r3, r2, r1), PageRequest.of(0, 20), 3));
         when(prescriptionRepository.findByMedicalRecordIdInOrderByMedicalRecordIdAscIdAsc(List.of(303L, 302L, 301L)))
                 .thenReturn(List.of(p3));
@@ -209,7 +212,7 @@ class MedicalRecordQueryServiceTest {
     void getMyMedicalRecords_patientSelf_succeedsWithoutDoctorAudit() {
         MedicalRecord r1 = buildRecord(301L, 3001L, "APT-001", LocalDate.of(2026, 12, 10), "Viêm xoang");
         when(patientRepository.findByUserId(20L)).thenReturn(Optional.of(patientX));
-        when(medicalRecordRepository.findPatientMedicalHistory(eq(200L), eq(null), eq(null), eq(PageRequest.of(0, 20))))
+        when(medicalRecordRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(r1), PageRequest.of(0, 20), 1));
         when(prescriptionRepository.findByMedicalRecordIdInOrderByMedicalRecordIdAscIdAsc(List.of(301L)))
                 .thenReturn(List.of());
@@ -238,7 +241,7 @@ class MedicalRecordQueryServiceTest {
                     assertThat(be.getErrorCode()).isEqualTo("FORBIDDEN_EMR_ACCESS");
                 });
 
-        verify(medicalRecordRepository, never()).findPatientMedicalHistory(any(), any(), any(), any());
+        verify(medicalRecordRepository, never()).findAll(any(Specification.class), any(Pageable.class));
     }
 
     @Test
@@ -270,7 +273,7 @@ class MedicalRecordQueryServiceTest {
     void getPatientMedicalRecords_unrelatedDoctor_throwsForbidden() {
         when(doctorRepository.findWithDetailsByUserId(11L)).thenReturn(Optional.of(unrelatedDoctor));
         when(patientRepository.existsById(200L)).thenReturn(true);
-        when(appointmentRepository.existsByPatientIdAndDoctorId(200L, 101L)).thenReturn(false);
+        when(appointmentRepository.existsByPatientIdAndDoctorIdAndStatusIn(eq(200L), eq(101L), anyCollection())).thenReturn(false);
         when(medicalRecordRepository.existsByPatientIdAndDoctorId(200L, 101L)).thenReturn(false);
 
         assertThatThrownBy(() -> medicalRecordService.getPatientMedicalRecords(
@@ -290,7 +293,7 @@ class MedicalRecordQueryServiceTest {
     @DisplayName("FR-EMR-02 E2: Bệnh nhân chưa có hồ sơ bệnh án trả danh sách rỗng và không query prescriptions")
     void getPatientMedicalRecords_emptyHistory_returnsEmptyPage() {
         when(patientRepository.findByUserId(20L)).thenReturn(Optional.of(patientX));
-        when(medicalRecordRepository.findPatientMedicalHistory(eq(200L), eq(null), eq(null), eq(PageRequest.of(0, 20))))
+        when(medicalRecordRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
         PageResponse<MedicalRecordResponse> response = medicalRecordService.getPatientMedicalRecords(
@@ -346,7 +349,7 @@ class MedicalRecordQueryServiceTest {
         MedicalRecord record = buildRecord(301L, 3001L, "APT-001", LocalDate.of(2026, 12, 24), "Viêm họng");
         when(appointmentRepository.findWithDetailsById(3001L)).thenReturn(Optional.of(record.getAppointment()));
         when(doctorRepository.findWithDetailsByUserId(10L)).thenReturn(Optional.of(assignedDoctor));
-        when(appointmentRepository.existsByPatientIdAndDoctorId(200L, 100L)).thenReturn(true);
+        when(appointmentRepository.existsByPatientIdAndDoctorIdAndStatusIn(eq(200L), eq(100L), anyCollection())).thenReturn(true);
         when(medicalRecordRepository.findWithDetailsByAppointmentId(3001L)).thenReturn(Optional.of(record));
         when(prescriptionRepository.findByMedicalRecordIdOrderByIdAsc(301L)).thenReturn(List.of());
 

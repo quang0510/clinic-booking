@@ -96,13 +96,13 @@ class DoctorScheduleServiceTest {
                 .thenReturn(List.of());
         when(doctorScheduleRepository.countOverlappingApprovedLeaves(eq(10L), any(), any())).thenReturn(0L);
         when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
-        when(doctorScheduleRepository.save(any(DoctorSchedule.class))).thenAnswer(inv -> {
+        when(doctorScheduleRepository.saveAndFlush(any(DoctorSchedule.class))).thenAnswer(inv -> {
             DoctorSchedule sch = inv.getArgument(0);
             sch.setId(100L);
             return sch;
         });
         AtomicLong slotSeq = new AtomicLong(1000L);
-        when(timeSlotRepository.saveAll(anyList())).thenAnswer(inv -> {
+        when(timeSlotRepository.saveAllAndFlush(anyList())).thenAnswer(inv -> {
             List<TimeSlot> slots = inv.getArgument(0);
             slots.forEach(s -> s.setId(slotSeq.incrementAndGet()));
             return slots;
@@ -156,13 +156,13 @@ class DoctorScheduleServiceTest {
         when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
 
         AtomicLong scheduleSeq = new AtomicLong(200L);
-        when(doctorScheduleRepository.save(any(DoctorSchedule.class))).thenAnswer(inv -> {
+        when(doctorScheduleRepository.saveAndFlush(any(DoctorSchedule.class))).thenAnswer(inv -> {
             DoctorSchedule sch = inv.getArgument(0);
             sch.setId(scheduleSeq.incrementAndGet());
             return sch;
         });
         AtomicLong slotSeq = new AtomicLong(2000L);
-        when(timeSlotRepository.saveAll(anyList())).thenAnswer(inv -> {
+        when(timeSlotRepository.saveAllAndFlush(anyList())).thenAnswer(inv -> {
             List<TimeSlot> slots = inv.getArgument(0);
             slots.forEach(s -> s.setId(slotSeq.incrementAndGet()));
             return slots;
@@ -354,7 +354,7 @@ class DoctorScheduleServiceTest {
 
         when(doctorScheduleRepository.findById(100L)).thenReturn(Optional.of(schedule));
         when(timeSlotRepository.findByIdAndScheduleId(501L, 100L)).thenReturn(Optional.of(emptySlot));
-        when(timeSlotRepository.save(any(TimeSlot.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(timeSlotRepository.saveAndFlush(any(TimeSlot.class))).thenAnswer(inv -> inv.getArgument(0));
         when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
 
         TimeSlotResponse blocked = service.updateSlotStatus(
@@ -362,7 +362,7 @@ class DoctorScheduleServiceTest {
         );
         assertThat(blocked.status()).isEqualTo(TimeSlotStatus.BLOCKED);
         ArgumentCaptor<TimeSlot> savedCaptor = ArgumentCaptor.forClass(TimeSlot.class);
-        verify(timeSlotRepository).save(savedCaptor.capture());
+        verify(timeSlotRepository).saveAndFlush(savedCaptor.capture());
         assertThat(savedCaptor.getValue().getStatus()).isEqualTo(TimeSlotStatus.BLOCKED);
 
         // Reject FULL manual status
@@ -412,13 +412,13 @@ class DoctorScheduleServiceTest {
         when(doctorScheduleRepository.countOverlappingApprovedLeaves(eq(10L), any(), any())).thenReturn(0L);
         when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
         AtomicLong scheduleSeq = new AtomicLong(300L);
-        when(doctorScheduleRepository.save(any(DoctorSchedule.class))).thenAnswer(inv -> {
+        when(doctorScheduleRepository.saveAndFlush(any(DoctorSchedule.class))).thenAnswer(inv -> {
             DoctorSchedule sch = inv.getArgument(0);
             sch.setId(scheduleSeq.incrementAndGet());
             return sch;
         });
         AtomicLong slotSeq = new AtomicLong(3000L);
-        when(timeSlotRepository.saveAll(anyList())).thenAnswer(inv -> {
+        when(timeSlotRepository.saveAllAndFlush(anyList())).thenAnswer(inv -> {
             List<TimeSlot> slots = inv.getArgument(0);
             slots.forEach(s -> s.setId(slotSeq.incrementAndGet()));
             return slots;

@@ -10,6 +10,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -77,6 +78,13 @@ public class User {
     @Column(name = "last_login_at")
     private LocalDateTime lastLoginAt;
 
+    @Column(name = "tokens_valid_after")
+    private LocalDateTime tokensValidAfter;
+
+    @Version
+    @Column(nullable = false)
+    private Long version;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -103,6 +111,9 @@ public class User {
         }
         if (this.failedLoginAttempts == null) {
             this.failedLoginAttempts = 0;
+        }
+        if (this.version == null) {
+            this.version = 0L;
         }
         this.createdAt = now;
         this.updatedAt = now;

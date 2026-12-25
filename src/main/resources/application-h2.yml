@@ -13,3 +13,6 @@ spring:
 app:
   scheduler:
     no-show-enabled: false
+  security:
+    rate-limit:
+      enabled: false

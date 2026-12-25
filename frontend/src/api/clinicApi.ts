@@ -15,9 +15,8 @@ import { httpClient } from './httpClient';
 
 function shouldUseFallback(error: unknown): boolean {
   if (!axios.isAxiosError(error)) return false;
-  if (!error.response) return true; // Backend chưa chạy
-  const status = error.response.status;
-  return status === 404 || status === 405 || status === 501;
+  if (!error.response) return true; // Backend chưa chạy hoặc mất kết nối mạng
+  return error.response.status === 501;
 }
 
 function filterFallbackDoctors(params: DoctorSearchParams): DoctorSummary[] {

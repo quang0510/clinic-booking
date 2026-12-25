@@ -15,6 +15,7 @@ import type {
   DoctorMedicalRecord,
 } from '../types/doctor';
 import type { NotificationListResponse } from '../types/patient';
+import { getClinicDateISO } from '../utils/dateTime';
 import { saveSessionFromAuthResponse } from '../utils/storage';
 
 vi.mock('../api/doctorApi', () => ({
@@ -323,10 +324,12 @@ describe('Task T38 — Màn hình Bác sĩ SCR-08 (Lịch khám ngày & Lịch n
     const endInput = within(leaveDialog).getByLabelText(/Thời gian kết thúc nghỉ/i);
     const reasonInput = within(leaveDialog).getByLabelText(/Lý do xin nghỉ/i);
 
+    const futureLeaveDay = getClinicDateISO(5);
+
     await user.clear(startInput);
-    await user.type(startInput, '2026-12-20T08:00');
+    await user.type(startInput, `${futureLeaveDay}T08:00`);
     await user.clear(endInput);
-    await user.type(endInput, '2026-12-20T17:00');
+    await user.type(endInput, `${futureLeaveDay}T17:00`);
     await user.type(reasonInput, 'Bận');
     await user.click(within(leaveDialog).getByRole('button', { name: /Gửi đăng ký nghỉ/i }));
 
@@ -340,8 +343,8 @@ describe('Task T38 — Màn hình Bác sĩ SCR-08 (Lịch khám ngày & Lịch n
     await waitFor(() => {
       expect(doctorApi.requestLeave).toHaveBeenCalledWith({
         leaveType: 'PLANNED',
-        startDateTime: '2026-12-20T08:00',
-        endDateTime: '2026-12-20T17:00',
+        startDateTime: `${futureLeaveDay}T08:00`,
+        endDateTime: `${futureLeaveDay}T17:00`,
         reason: 'Tham dự hội thảo Tim mạch - Nội khoa toàn quốc',
       });
     });

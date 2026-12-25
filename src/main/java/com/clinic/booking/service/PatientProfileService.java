@@ -46,10 +46,17 @@ public class PatientProfileService {
         validateDateOfBirth(request.dateOfBirth());
 
         String normalizedFullName = request.fullName().trim();
+        if (normalizedFullName.length() < 2 || normalizedFullName.length() > 100) {
+            throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "VALIDATION_ERROR",
+                    "Họ tên phải có độ dài từ 2 đến 100 ký tự."
+            );
+        }
         String normalizedPhone = request.phone().trim();
         String normalizedBloodType = (request.bloodType() == null || request.bloodType().isBlank())
                 ? DEFAULT_BLOOD_TYPE
-                : request.bloodType().trim().toUpperCase();
+                : request.bloodType().trim().toUpperCase(java.util.Locale.ROOT);
 
         patient.setFullName(normalizedFullName);
         patient.setPhone(normalizedPhone);
@@ -69,7 +76,7 @@ public class PatientProfileService {
             userRepository.save(user);
         }
 
-        Patient savedPatient = patientRepository.save(patient);
+        Patient savedPatient = patientRepository.saveAndFlush(patient);
         systemAuditService.record(
                 user,
                 "UPDATE_PATIENT_PROFILE",

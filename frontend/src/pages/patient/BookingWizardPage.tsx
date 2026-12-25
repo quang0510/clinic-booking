@@ -49,6 +49,7 @@ const SLOT_STATUS_LABELS: Record<TimeSlot['status'], string> = {
 };
 
 const MAX_SYMPTOM_LENGTH = 1000;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function getDoctorInitials(fullName: string): string {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
@@ -93,8 +94,9 @@ export function BookingWizardPage() {
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(initialSlotId);
 
   const [symptoms, setSymptoms] = useState<string>(navState?.symptoms ?? '');
+  const rawAiSessionId = searchParams.get('aiSessionId') || navState?.aiSessionId || undefined;
   const [aiSessionId] = useState<string | undefined>(
-    searchParams.get('aiSessionId') || navState?.aiSessionId || undefined,
+    rawAiSessionId && UUID_REGEX.test(rawAiSessionId.trim()) ? rawAiSessionId.trim() : undefined,
   );
 
   const [loadingCatalog, setLoadingCatalog] = useState<boolean>(true);
@@ -197,7 +199,14 @@ export function BookingWizardPage() {
             const stillAvailable = res.data.find(
               (s) => s.id === prev && s.status === 'AVAILABLE',
             );
-            return stillAvailable ? stillAvailable.id : null;
+            if (!stillAvailable) {
+              setStep(1);
+              setConflictAlert(
+                'Khung giờ bạn chọn trước đó hiện không còn trống. Vui lòng chọn một khung giờ khả dụng khác.',
+              );
+              return null;
+            }
+            return stillAvailable.id;
           });
         } else {
           setSelectedSlotId(null);

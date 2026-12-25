@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { adminApi } from '../../api/adminApi';
+import { clinicApi } from '../../api/clinicApi';
 import { AlertBanner } from '../../components/AlertBanner';
 import { useAuth } from '../../hooks/useAuth';
 import type {
@@ -85,7 +86,8 @@ const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
 
 export function AdminManagementPage() {
   const { user: currentUser } = useAuth();
-  const [activeTab, setActiveTab] = useState<AdminTabKey>('USERS');
+  const isAdmin = currentUser?.role !== 'RECEPTIONIST';
+  const [activeTab, setActiveTab] = useState<AdminTabKey>(isAdmin ? 'USERS' : 'SCHEDULES');
 
   const [users, setUsers] = useState<AdminUserItem[]>([]);
   const [specialties, setSpecialties] = useState<AdminSpecialtyItem[]>([]);
@@ -201,6 +203,40 @@ export function AdminManagementPage() {
     setLoading(true);
     setLoadError(null);
     try {
+      if (!isAdmin) {
+        // RECEPTIONIST chỉ có quyền xem/quản lý Ca làm việc & Lịch nghỉ (FR-SCH-01, FR-SCH-02)
+        const [docsRes, schRes, leavesRes] = await Promise.all([
+          clinicApi.searchDoctors(),
+          adminApi.getSchedules(),
+          adminApi.getDoctorLeaves(),
+        ]);
+        const mappedDoctors: AdminDoctorItem[] = docsRes.data.map((doc) => ({
+          id: doc.id,
+          userId: 0,
+          userEmail: '',
+          userPhone: '',
+          fullName: doc.fullName,
+          specialtyId: doc.specialtyId,
+          specialtyCode: doc.specialtyCode ?? '',
+          specialtyName: doc.specialtyName,
+          title: doc.title,
+          licenseNumber: '',
+          yearsOfExperience: doc.yearsOfExperience,
+          consultationFee: doc.consultationFee,
+          roomNumber: doc.roomNumber ?? '',
+          bio: doc.bio ?? '',
+          status: 'ACTIVE',
+          createdAt: '',
+        }));
+        setUsers([]);
+        setSpecialties([]);
+        setDoctors(mappedDoctors);
+        setSchedules(schRes.data);
+        setLeaves(leavesRes.data);
+        setIsFallbackMode(docsRes.isFallback || schRes.isFallback || leavesRes.isFallback);
+        return;
+      }
+
       const [usersRes, specsRes, docsRes, schRes, leavesRes] = await Promise.all([
         adminApi.getUsers(),
         adminApi.getSpecialties(),
@@ -226,7 +262,7 @@ export function AdminManagementPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     void loadAllAdminData();
@@ -851,38 +887,42 @@ export function AdminManagementPage() {
         </div>
 
         <div className="admin-tabs-bar" role="tablist" aria-label="Phân mục quản trị SCR-10">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'USERS'}
-            className={`admin-tab-btn ${activeTab === 'USERS' ? 'is-active' : ''}`}
-            onClick={() => switchTab('USERS')}
-          >
-            <ShieldCheck size={17} aria-hidden="true" />
-            <span>Tài khoản & RBAC</span>
-          </button>
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'USERS'}
+                className={`admin-tab-btn ${activeTab === 'USERS' ? 'is-active' : ''}`}
+                onClick={() => switchTab('USERS')}
+              >
+                <ShieldCheck size={17} aria-hidden="true" />
+                <span>Tài khoản & RBAC</span>
+              </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'SPECIALTIES'}
-            className={`admin-tab-btn ${activeTab === 'SPECIALTIES' ? 'is-active' : ''}`}
-            onClick={() => switchTab('SPECIALTIES')}
-          >
-            <Building2 size={17} aria-hidden="true" />
-            <span>Chuyên khoa</span>
-          </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'SPECIALTIES'}
+                className={`admin-tab-btn ${activeTab === 'SPECIALTIES' ? 'is-active' : ''}`}
+                onClick={() => switchTab('SPECIALTIES')}
+              >
+                <Building2 size={17} aria-hidden="true" />
+                <span>Chuyên khoa</span>
+              </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'DOCTORS'}
-            className={`admin-tab-btn ${activeTab === 'DOCTORS' ? 'is-active' : ''}`}
-            onClick={() => switchTab('DOCTORS')}
-          >
-            <Stethoscope size={17} aria-hidden="true" />
-            <span>Hồ sơ Bác sĩ</span>
-          </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'DOCTORS'}
+                className={`admin-tab-btn ${activeTab === 'DOCTORS' ? 'is-active' : ''}`}
+                onClick={() => switchTab('DOCTORS')}
+              >
+                <Stethoscope size={17} aria-hidden="true" />
+                <span>Hồ sơ Bác sĩ</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -903,7 +943,7 @@ export function AdminManagementPage() {
             onClick={() => switchTab('LEAVES')}
           >
             <CalendarOff size={17} aria-hidden="true" />
-            <span>Duyệt lịch nghỉ</span>
+            <span>{isAdmin ? 'Duyệt lịch nghỉ' : 'Lịch nghỉ bác sĩ'}</span>
             {pendingLeaveCount > 0 && (
               <span className="admin-tab-badge">{pendingLeaveCount}</span>
             )}
@@ -1633,7 +1673,7 @@ export function AdminManagementPage() {
                             </span>
                           </td>
                           <td>
-                            {lv.status === 'PENDING' ? (
+                            {lv.status === 'PENDING' && isAdmin ? (
                               <div className="admin-row-actions">
                                 <button
                                   type="button"
@@ -1654,6 +1694,8 @@ export function AdminManagementPage() {
                                   <span>Từ chối</span>
                                 </button>
                               </div>
+                            ) : lv.status === 'PENDING' ? (
+                              <span className="admin-muted-note">Chờ Quản trị viên duyệt</span>
                             ) : (
                               <span className="admin-muted-note">
                                 {lv.approvedByName ? `Xử lý bởi ${lv.approvedByName}` : 'Đã xử lý'}

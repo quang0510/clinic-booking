@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { clinicApi } from '../../api/clinicApi';
 import { receptionistApi } from '../../api/receptionistApi';
 import { AlertBanner } from '../../components/AlertBanner';
+import { useAuth } from '../../hooks/useAuth';
 import type { DoctorSummary, Specialty, TimeSlot } from '../../types/clinic';
 import {
   APPOINTMENT_STATUS_LABELS,
@@ -72,6 +73,8 @@ const EMPTY_WALKIN_PATIENT_FORM: CreateWalkInPatientRequest = {
 };
 
 export function ReceptionistDeskPage() {
+  const { user } = useAuth();
+  const isAdminReadLimited = user?.role === 'ADMIN';
   const todayISO = useMemo(() => getClinicDateISO(0), []);
   const tomorrowISO = useMemo(() => getClinicDateISO(1), []);
   const maxBookingDateISO = useMemo(() => getClinicDateISO(30), []);
@@ -506,8 +509,8 @@ export function ReceptionistDeskPage() {
     event.preventDefault();
     if (!noShowTarget) return;
 
-    if (noShowNote.trim().length > 255) {
-      setNoShowError('Ghi chú vắng mặt không được vượt quá 255 ký tự.');
+    if (noShowNote.trim().length > 500) {
+      setNoShowError('Ghi chú vắng mặt không được vượt quá 500 ký tự.');
       return;
     }
 
@@ -813,6 +816,7 @@ export function ReceptionistDeskPage() {
 
   return (
     <div className="page-stack rc-desk-page">
+      <div className={slipTarget ? 'no-print page-stack' : 'page-stack'}>
       {/* Header SCR-07 */}
       <section className="card rc-hero-card">
         <div className="rc-hero-top">
@@ -838,16 +842,26 @@ export function ReceptionistDeskPage() {
               <RefreshCw size={16} />
               <span>Làm mới</span>
             </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => openWalkInModal()}
-            >
-              <UserPlus size={17} />
-              <span>Đặt lịch Walk-in</span>
-            </button>
+            {!isAdminReadLimited && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => openWalkInModal()}
+              >
+                <UserPlus size={17} />
+                <span>Đặt lịch Walk-in</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {isAdminReadLimited && (
+          <AlertBanner variant="info" title="Chế độ giám sát Quản trị viên">
+            Tài khoản Quản trị viên có quyền Xác nhận / Từ chối lịch chờ duyệt và tra cứu, cập nhật
+            thông tin hành chính bệnh nhân. Các thao tác quầy Walk-in, Check-in, Đổi/Hủy lịch và
+            đánh dấu No-show thuộc quyền Lễ tân theo SRS.
+          </AlertBanner>
+        )}
 
         {/* Chuyển đổi 2 không gian làm việc tại quầy */}
         <div className="rc-workspace-tabs" role="tablist" aria-label="Chế độ làm việc Quầy Lễ tân">
@@ -1097,14 +1111,16 @@ export function ReceptionistDeskPage() {
                       Đặt lại bộ lọc
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => openWalkInModal()}
-                  >
-                    <UserPlus size={16} />
-                    <span>Đặt lịch Walk-in ngay</span>
-                  </button>
+                  {!isAdminReadLimited && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => openWalkInModal()}
+                    >
+                      <UserPlus size={16} />
+                      <span>Đặt lịch Walk-in ngay</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ) : (
@@ -1226,19 +1242,21 @@ export function ReceptionistDeskPage() {
                                     <XCircle size={14} />
                                     <span>Từ chối</span>
                                   </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-secondary rc-btn-sm"
-                                    disabled={isRowBusy}
-                                    onClick={() => openRescheduleModal(item)}
-                                  >
-                                    <CalendarClock size={14} />
-                                    <span>Đổi lịch</span>
-                                  </button>
+                                  {!isAdminReadLimited && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary rc-btn-sm"
+                                      disabled={isRowBusy}
+                                      onClick={() => openRescheduleModal(item)}
+                                    >
+                                      <CalendarClock size={14} />
+                                      <span>Đổi lịch</span>
+                                    </button>
+                                  )}
                                 </>
                               )}
 
-                              {item.status === 'CONFIRMED' && (
+                              {item.status === 'CONFIRMED' && !isAdminReadLimited && (
                                 <>
                                   <button
                                     type="button"
@@ -1273,6 +1291,16 @@ export function ReceptionistDeskPage() {
                                     <span>Hủy lịch</span>
                                   </button>
                                 </>
+                              )}
+                              {item.status === 'CONFIRMED' && isAdminReadLimited && (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary rc-btn-sm"
+                                  onClick={() => setSlipTarget(item)}
+                                >
+                                  <FileText size={14} />
+                                  <span>Phiếu hẹn</span>
+                                </button>
                               )}
 
                               {item.status === 'CHECKED_IN' && (
@@ -1423,14 +1451,16 @@ export function ReceptionistDeskPage() {
                       <td>{pt.address || 'Chưa cập nhật'}</td>
                       <td>
                         <div className="rc-action-group">
-                          <button
-                            type="button"
-                            className="btn btn-primary rc-btn-sm"
-                            onClick={() => openWalkInModal(pt)}
-                          >
-                            <CalendarDays size={14} />
-                            <span>Đặt lịch ngay</span>
-                          </button>
+                          {!isAdminReadLimited && (
+                            <button
+                              type="button"
+                              className="btn btn-primary rc-btn-sm"
+                              onClick={() => openWalkInModal(pt)}
+                            >
+                              <CalendarDays size={14} />
+                              <span>Đặt lịch ngay</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn btn-secondary rc-btn-sm"
@@ -1449,6 +1479,7 @@ export function ReceptionistDeskPage() {
           )}
         </section>
       )}
+      </div>
 
       {/* ==================== MODAL 1: TỪ CHỐI LỊCH KHÁM (FR-APT-01) ==================== */}
       {rejectTarget && (

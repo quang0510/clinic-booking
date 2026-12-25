@@ -99,9 +99,20 @@ const SPECIALTY_KEYWORD_RULES: Array<{
   },
 ];
 
+function generateUuidV4(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 export function redactPiiText(rawText: string): string {
   return rawText
-    .replace(/(\+84|0)[35789][0-9]{8}/g, '[REDACTED_PHONE]')
+    .replace(/(?:\+84|0)[\s.-]*[35789](?:[\s.-]*\d){8}\b/g, '[REDACTED_PHONE]')
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[REDACTED_EMAIL]')
     .replace(/\b\d{9,12}\b/g, '[REDACTED_ID]');
 }
@@ -118,7 +129,7 @@ export function buildLocalFallbackSuggestion(
   payload: SpecialtySuggestionRequest,
 ): SpecialtySuggestionResponse {
   const normalized = payload.symptoms.trim().toLowerCase();
-  const sessionId = `preview-ai-${Date.now().toString(36)}`;
+  const sessionId = generateUuidV4();
 
   const isOffTopic = OFF_TOPIC_PATTERNS.some((pattern) => normalized.includes(pattern));
   if (isOffTopic) {

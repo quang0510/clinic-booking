@@ -13,6 +13,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -63,6 +64,10 @@ public class DoctorLeave {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    @Version
+    @Column(nullable = false)
+    private Long version;
+
     @PrePersist
     protected void onCreate() {
         if (this.status == null) {
@@ -70,6 +75,9 @@ public class DoctorLeave {
         }
         if (this.createdAt == null) {
             this.createdAt = LocalDateTime.now(TimeConfig.CLINIC_ZONE);
+        }
+        if (this.version == null) {
+            this.version = 0L;
         }
     }
 }

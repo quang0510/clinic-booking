@@ -224,9 +224,9 @@ export function DoctorSchedulePage() {
       setLeaves((prev) => [data, ...prev]);
       setLeaveModalOpen(false);
       setFeedbackMsg(
-        data.leaveType === 'EMERGENCY'
-          ? `Đã ghi nhận lịch nghỉ đột xuất (${data.affectedAppointmentCount} lịch hẹn liên quan được thông báo đổi lịch theo BR-13).`
-          : 'Đã gửi yêu cầu đăng ký lịch nghỉ. Quản trị viên sẽ phê duyệt và khóa khung giờ tương ứng.',
+        data.status === 'APPROVED'
+          ? `Lịch nghỉ đã được áp dụng (${data.affectedAppointmentCount} lịch hẹn liên quan được thông báo đổi lịch theo BR-13).`
+          : 'Đã gửi yêu cầu đăng ký lịch nghỉ (PENDING). Quản trị viên sẽ phê duyệt và khóa khung giờ tương ứng.',
       );
     } catch (error) {
       const normalized = normalizeApiError(error);

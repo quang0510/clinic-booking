@@ -91,7 +91,7 @@ class DoctorManagementServiceTest {
         when(doctorRepository.existsByUserId(10L)).thenReturn(false);
         when(specialtyRepository.findById(5L)).thenReturn(Optional.of(pediatrics));
         when(doctorRepository.existsByLicenseNumberIgnoreCase("CCHN-12345")).thenReturn(false);
-        when(doctorRepository.save(any(Doctor.class))).thenAnswer(inv -> {
+        when(doctorRepository.saveAndFlush(any(Doctor.class))).thenAnswer(inv -> {
             Doctor d = inv.getArgument(0);
             d.setId(50L);
             return d;

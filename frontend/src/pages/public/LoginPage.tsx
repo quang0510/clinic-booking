@@ -64,10 +64,25 @@ export function LoginPage() {
 
     try {
       const response = await login({ email, password });
-      const targetRoute =
-        state?.from && !state.from.startsWith('/auth')
-          ? state.from
-          : ROLE_DEFAULT_ROUTES[response.user.role];
+      const role = response.user.role;
+      const requestedFrom = state?.from;
+      const isSafeRelativePath =
+        typeof requestedFrom === 'string' &&
+        /^\/(?!\/)/.test(requestedFrom) &&
+        !requestedFrom.startsWith('/auth');
+      const isRoleCompatible =
+        isSafeRelativePath &&
+        ((requestedFrom.startsWith('/patient') && role === 'PATIENT') ||
+          (requestedFrom.startsWith('/doctor') && role === 'DOCTOR') ||
+          (requestedFrom.startsWith('/receptionist') &&
+            (role === 'RECEPTIONIST' || role === 'ADMIN')) ||
+          (requestedFrom.startsWith('/admin') && (role === 'ADMIN' || role === 'RECEPTIONIST')) ||
+          requestedFrom === '/' ||
+          requestedFrom.startsWith('/doctors') ||
+          requestedFrom === '/profile' ||
+          requestedFrom === '/notifications');
+
+      const targetRoute = isRoleCompatible ? requestedFrom : ROLE_DEFAULT_ROUTES[role];
       navigate(targetRoute, { replace: true });
     } catch (error) {
       const normalized = normalizeApiError(error);
