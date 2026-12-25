@@ -477,4 +477,83 @@ class AppointmentQueryAndCancelServiceTest {
         )).isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
     }
+
+    @Test
+    @DisplayName("T24 [BR-11 & BR-13 biên]: Bệnh nhân hủy < 4h khi requiresReschedule=true được miễn trừ và tắt cờ requiresReschedule")
+    void cancelAppointment_patientUnder4HoursWithRequiresRescheduleExemption_succeeds() {
+        // NOW = 08:00 -> slot 09:00 (chỉ còn 1 giờ < 4h), nhưng bác sĩ nghỉ đột xuất (requiresReschedule=true)
+        Appointment appt = buildAppointment(17L, patientA, doctorA, TODAY, LocalTime.of(9, 0), LocalTime.of(9, 30),
+                AppointmentStatus.CONFIRMED, TimeSlotStatus.BLOCKED, 1, 1);
+        appt.setRequiresReschedule(Boolean.TRUE);
+        when(appointmentRepository.findWithDetailsById(17L)).thenReturn(Optional.of(appt));
+
+        AppointmentResponse resp = appointmentService.cancelAppointment(
+                17L,
+                new CancelAppointmentRequest("Hủy do bác sĩ nghỉ đột xuất"),
+                patientAUser.getId(),
+                Role.PATIENT,
+                "127.0.0.1"
+        );
+
+        assertThat(resp.status()).isEqualTo(AppointmentStatus.CANCELLED);
+        assertThat(resp.requiresReschedule()).isFalse();
+        assertThat(appt.getTimeSlot().getBookedCount()).isZero();
+        assertThat(appt.getTimeSlot().getStatus()).isEqualTo(TimeSlotStatus.BLOCKED);
+    }
+
+    @Test
+    @DisplayName("T24 [BR-11 biên]: Lễ tân hủy lịch trên slot đã qua giờ kết thúc -> giảm bookedCount nhưng không mở lại AVAILABLE; maxPatients=2 giảm về 1 mở AVAILABLE")
+    void cancelAppointment_pastSlotDoesNotReopenAndMultiCapacitySlotReopens() {
+        // Slot đã kết thúc lúc 08:00 (NOW = 08:00)
+        Appointment pastAppt = buildAppointment(18L, patientA, doctorA, TODAY, LocalTime.of(7, 30), LocalTime.of(8, 0),
+                AppointmentStatus.CONFIRMED, TimeSlotStatus.FULL, 1, 1);
+        when(appointmentRepository.findWithDetailsById(18L)).thenReturn(Optional.of(pastAppt));
+
+        appointmentService.cancelAppointment(
+                18L,
+                new CancelAppointmentRequest("Khách báo không đến được"),
+                receptionistUser.getId(),
+                Role.RECEPTIONIST,
+                "127.0.0.1"
+        );
+        assertThat(pastAppt.getTimeSlot().getBookedCount()).isZero();
+        assertThat(pastAppt.getTimeSlot().getStatus()).isEqualTo(TimeSlotStatus.FULL);
+
+        // Slot maxPatients=2, bookedCount=2 -> hủy 1 còn 1 và chuyển lại AVAILABLE
+        Appointment sharedSlotAppt = buildAppointment(19L, patientA, doctorA, TODAY.plusDays(1), LocalTime.of(9, 0), LocalTime.of(9, 30),
+                AppointmentStatus.CONFIRMED, TimeSlotStatus.FULL, 2, 2);
+        when(appointmentRepository.findWithDetailsById(19L)).thenReturn(Optional.of(sharedSlotAppt));
+
+        appointmentService.cancelAppointment(
+                19L,
+                new CancelAppointmentRequest("12345"),
+                patientAUser.getId(),
+                Role.PATIENT,
+                "127.0.0.1"
+        );
+        assertThat(sharedSlotAppt.getTimeSlot().getBookedCount()).isEqualTo(1);
+        assertThat(sharedSlotAppt.getTimeSlot().getStatus()).isEqualTo(TimeSlotStatus.AVAILABLE);
+    }
+
+    @Test
+    @DisplayName("T24 [FR-BOK-03 biên]: cancelReason sau trim < 5 hoặc > 500 ký tự bị từ chối 400 INVALID_CANCEL_REASON")
+    void cancelAppointment_reasonLengthBoundaries_rejected() {
+        assertThatThrownBy(() -> appointmentService.cancelAppointment(
+                20L,
+                new CancelAppointmentRequest("   abcd   "),
+                patientAUser.getId(),
+                Role.PATIENT,
+                "127.0.0.1"
+        )).isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("INVALID_CANCEL_REASON"));
+
+        assertThatThrownBy(() -> appointmentService.cancelAppointment(
+                20L,
+                new CancelAppointmentRequest("x".repeat(501)),
+                patientAUser.getId(),
+                Role.PATIENT,
+                "127.0.0.1"
+        )).isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("INVALID_CANCEL_REASON"));
+    }
 }

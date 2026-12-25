@@ -6,7 +6,10 @@ import com.clinic.booking.dto.appointment.RejectAppointmentRequest;
 import com.clinic.booking.entity.Appointment;
 import com.clinic.booking.entity.AppointmentStatus;
 import com.clinic.booking.entity.Doctor;
+import com.clinic.booking.entity.DoctorLeave;
 import com.clinic.booking.entity.DoctorStatus;
+import com.clinic.booking.entity.LeaveStatus;
+import com.clinic.booking.entity.LeaveType;
 import com.clinic.booking.entity.Patient;
 import com.clinic.booking.entity.Role;
 import com.clinic.booking.entity.Specialty;
@@ -39,11 +42,13 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -398,6 +403,62 @@ class AppointmentConfirmRejectServiceTest {
         assertThatThrownBy(() -> appointmentService.rejectAppointment(
                 9999L, new RejectAppointmentRequest("Lý do hợp lệ"), receptionistUser.getId(), Role.RECEPTIONIST, "127.0.0.1"
         )).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("T24 [FR-APT-01 biên]: Chặn xác nhận lịch quá giờ kết thúc, bác sĩ INACTIVE, lịch requiresReschedule=true, bác sĩ đang nghỉ APPROVED và lý do từ chối biên")
+    void confirmAndReject_boundaryGuardsEnforced() {
+        // 1. Slot đã kết thúc (NOW = 08:30, slot kết thúc 08:30) -> 400 PAST_SLOT_NOT_ALLOWED
+        TimeSlot endedSlot = TimeSlot.builder()
+                .id(301L).doctor(doctor).slotDate(TODAY)
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(8, 30))
+                .maxPatients(1).bookedCount(1).status(TimeSlotStatus.FULL).build();
+        Appointment pastApt = buildAppointment(2001L, AppointmentStatus.PENDING, endedSlot);
+        when(appointmentRepository.findWithDetailsById(2001L)).thenReturn(Optional.of(pastApt));
+
+        assertThatThrownBy(() -> appointmentService.confirmAppointment(2001L, receptionistUser.getId(), Role.RECEPTIONIST, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("PAST_SLOT_NOT_ALLOWED"));
+
+        // 2. Bác sĩ INACTIVE -> 400 DOCTOR_NOT_ACTIVE
+        Appointment futureApt = buildAppointment(2002L, AppointmentStatus.PENDING, futureSlot);
+        when(appointmentRepository.findWithDetailsById(2002L)).thenReturn(Optional.of(futureApt));
+        doctor.setStatus(DoctorStatus.INACTIVE);
+
+        assertThatThrownBy(() -> appointmentService.confirmAppointment(2002L, receptionistUser.getId(), Role.RECEPTIONIST, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("DOCTOR_NOT_ACTIVE"));
+        doctor.setStatus(DoctorStatus.ACTIVE);
+
+        // 3. requiresReschedule=true -> 409 SLOT_BLOCKED
+        futureApt.setRequiresReschedule(Boolean.TRUE);
+        assertThatThrownBy(() -> appointmentService.confirmAppointment(2002L, receptionistUser.getId(), Role.RECEPTIONIST, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("SLOT_BLOCKED"));
+        futureApt.setRequiresReschedule(Boolean.FALSE);
+
+        // 4. Bác sĩ có lịch nghỉ APPROVED trùng giờ -> 409 DOCTOR_ON_LEAVE
+        when(doctorLeaveRepository.findOverlappingLeaves(eq(doctor.getId()), any(), any(), anyCollection()))
+                .thenReturn(List.of(DoctorLeave.builder().id(55L).doctor(doctor).leaveType(LeaveType.EMERGENCY).status(LeaveStatus.APPROVED).build()));
+
+        assertThatThrownBy(() -> appointmentService.confirmAppointment(2002L, receptionistUser.getId(), Role.RECEPTIONIST, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(be.getErrorCode()).isEqualTo("DOCTOR_ON_LEAVE");
+                });
+
+        // 5. Reject reason biên: sau trim < 5 ký tự hoặc > 500 ký tự -> 400 INVALID_REJECT_REASON
+        assertThatThrownBy(() -> appointmentService.rejectAppointment(
+                2002L, new RejectAppointmentRequest("  1234  "), receptionistUser.getId(), Role.RECEPTIONIST, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("INVALID_REJECT_REASON"));
+
+        assertThatThrownBy(() -> appointmentService.rejectAppointment(
+                2002L, new RejectAppointmentRequest("r".repeat(501)), receptionistUser.getId(), Role.RECEPTIONIST, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("INVALID_REJECT_REASON"));
     }
 
     private Appointment buildAppointment(Long id, AppointmentStatus status, TimeSlot slot) {

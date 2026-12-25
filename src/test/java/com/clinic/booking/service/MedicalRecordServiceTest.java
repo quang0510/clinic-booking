@@ -31,6 +31,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 
 import java.time.Clock;
@@ -440,6 +441,86 @@ class MedicalRecordServiceTest {
                     assertThat(be.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
                     assertThat(be.getErrorCode()).isEqualTo("DOCTOR_PROFILE_NOT_FOUND");
                 });
+    }
+
+    @Test
+    @DisplayName("T24 [BR-17 biên giây]: Đúng 24h00m01s sau COMPLETED khóa PUT (403); tạo EMR mới sau >24h cũng bị khóa; Race DB 1-1 trả 409")
+    void emrBoundaries_exact24hPlus1sLock_createAfter24h_andConcurrentDuplicate409() {
+        Appointment apt24hPlus1s = buildAppointment(11L, AppointmentStatus.COMPLETED, FIXED_NOW.minusHours(24).minusSeconds(1));
+        assertThat(medicalRecordService.isLockedAfter24Hours(apt24hPlus1s, FIXED_NOW)).isTrue();
+        assertThat(medicalRecordService.isLockedAfter24Hours(
+                buildAppointment(12L, AppointmentStatus.COMPLETED, FIXED_NOW.minusHours(24)), FIXED_NOW)).isFalse();
+
+        MedicalRecord existing = buildExistingRecord(501L, apt24hPlus1s);
+        SaveMedicalRecordRequest req = buildSampleRequest("Triệu chứng đầy đủ", "Chẩn đoán mới", null, List.of());
+
+        when(doctorRepository.findWithDetailsByUserId(20L)).thenReturn(Optional.of(assignedDoctor));
+        when(appointmentRepository.findWithDetailsById(11L)).thenReturn(Optional.of(apt24hPlus1s));
+        when(medicalRecordRepository.findByAppointmentId(11L)).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> medicalRecordService.updateMedicalRecord(11L, req, 20L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(be.getErrorCode()).isEqualTo("MEDICAL_RECORD_LOCKED_AFTER_24H");
+                });
+
+        // Tạo mới sau > 24h COMPLETED cũng bị chặn 403
+        assertThatThrownBy(() -> medicalRecordService.createMedicalRecord(11L, req, 20L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("MEDICAL_RECORD_LOCKED_AFTER_24H"));
+
+        // Race condition khi 2 request tạo EMR đồng thời chạm UNIQUE(appointment_id) -> 409 MEDICAL_RECORD_ALREADY_EXISTS
+        Appointment checkedInApt = buildAppointment(13L, AppointmentStatus.CHECKED_IN, null);
+        when(appointmentRepository.findWithDetailsById(13L)).thenReturn(Optional.of(checkedInApt));
+        when(medicalRecordRepository.existsByAppointmentId(13L)).thenReturn(false);
+        when(medicalRecordRepository.saveAndFlush(any(MedicalRecord.class)))
+                .thenThrow(new DataIntegrityViolationException("unique violation on appointment_id"));
+
+        assertThatThrownBy(() -> medicalRecordService.createMedicalRecord(13L, req, 20L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(be.getErrorCode()).isEqualTo("MEDICAL_RECORD_ALREADY_EXISTS");
+                });
+    }
+
+    @Test
+    @DisplayName("T24 [FR-EMR-01 biên]: followUpDate quá khứ bị chặn; appendAddendum chặn bác sĩ khác, trạng thái CONFIRMED và nội dung < 5 ký tự")
+    void emrBoundaries_followUpPastAndAddendumGuards() {
+        Appointment checkedInApt = buildAppointment(14L, AppointmentStatus.CHECKED_IN, null);
+        when(doctorRepository.findWithDetailsByUserId(20L)).thenReturn(Optional.of(assignedDoctor));
+        when(appointmentRepository.findWithDetailsById(14L)).thenReturn(Optional.of(checkedInApt));
+        when(medicalRecordRepository.existsByAppointmentId(14L)).thenReturn(false);
+
+        SaveMedicalRecordRequest pastFollowUp = buildSampleRequest(
+                "Đau đầu nhiều ngày", "Đau nửa đầu", LocalDate.of(2026, 12, 23), List.of()
+        );
+        assertThatThrownBy(() -> medicalRecordService.createMedicalRecord(14L, pastFollowUp, 20L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("INVALID_FOLLOW_UP_DATE"));
+
+        // appendAddendum với trạng thái CONFIRMED -> 400 INVALID_APPOINTMENT_STATUS
+        Appointment confirmedApt = buildAppointment(15L, AppointmentStatus.CONFIRMED, null);
+        when(appointmentRepository.findWithDetailsById(15L)).thenReturn(Optional.of(confirmedApt));
+        assertThatThrownBy(() -> medicalRecordService.appendAddendum(15L, new AppendAddendumRequest("Ghi chú bổ sung hợp lệ"), 20L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("INVALID_APPOINTMENT_STATUS"));
+
+        // appendAddendum bởi bác sĩ khác -> 403 FORBIDDEN_APPOINTMENT_ACCESS
+        when(doctorRepository.findWithDetailsByUserId(21L)).thenReturn(Optional.of(otherDoctor));
+        assertThatThrownBy(() -> medicalRecordService.appendAddendum(14L, new AppendAddendumRequest("Ghi chú bổ sung hợp lệ"), 21L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("FORBIDDEN_APPOINTMENT_ACCESS"));
+
+        // appendAddendum sau trim < 5 ký tự -> 400 VALIDATION_ERROR
+        MedicalRecord existing = buildExistingRecord(502L, checkedInApt);
+        when(medicalRecordRepository.findByAppointmentId(14L)).thenReturn(Optional.of(existing));
+        assertThatThrownBy(() -> medicalRecordService.appendAddendum(14L, new AppendAddendumRequest("  abc  "), 20L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("VALIDATION_ERROR"));
     }
 
     private Appointment buildAppointment(Long id, AppointmentStatus status, LocalDateTime completedAt) {

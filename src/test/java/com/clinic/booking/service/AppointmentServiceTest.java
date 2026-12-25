@@ -32,6 +32,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
@@ -551,5 +552,132 @@ class AppointmentServiceTest {
         ))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("SLOT_DOCTOR_MISMATCH"));
+    }
+
+    @Test
+    @DisplayName("T24 [BR-08 biên]: Bệnh nhân đặt đúng mốc 30 ngày hợp lệ; đặt slot đúng giờ hiện tại (08:00) bị chặn PAST_SLOT_NOT_ALLOWED")
+    void createAppointment_patientExact30DayAndExactNowBoundaries() {
+        TimeSlot day30Slot = TimeSlot.builder()
+                .id(506L)
+                .doctor(doctor)
+                .slotDate(TODAY.plusDays(30))
+                .startTime(LocalTime.of(9, 0))
+                .endTime(LocalTime.of(9, 30))
+                .maxPatients(1)
+                .bookedCount(0)
+                .status(TimeSlotStatus.AVAILABLE)
+                .version(0L)
+                .build();
+        TimeSlot exactNowSlot = TimeSlot.builder()
+                .id(507L)
+                .doctor(doctor)
+                .slotDate(TODAY)
+                .startTime(LocalTime.of(8, 0))
+                .endTime(LocalTime.of(8, 30))
+                .maxPatients(1)
+                .bookedCount(0)
+                .status(TimeSlotStatus.AVAILABLE)
+                .version(0L)
+                .build();
+
+        when(patientRepository.findByUserId(10L)).thenReturn(Optional.of(patient));
+        when(doctorRepository.findWithDetailsById(300L)).thenReturn(Optional.of(doctor));
+        when(timeSlotRepository.findById(506L)).thenReturn(Optional.of(day30Slot));
+        when(timeSlotRepository.findById(507L)).thenReturn(Optional.of(exactNowSlot));
+        when(userRepository.findById(10L)).thenReturn(Optional.of(patientUser));
+
+        AppointmentResponse day30Resp = appointmentService.createAppointment(
+                new CreateAppointmentRequest(null, 300L, 506L, null, null),
+                10L, Role.PATIENT, "127.0.0.1"
+        );
+        assertThat(day30Resp.status()).isEqualTo(AppointmentStatus.PENDING);
+
+        assertThatThrownBy(() -> appointmentService.createAppointment(
+                new CreateAppointmentRequest(null, 300L, 507L, null, null),
+                10L, Role.PATIENT, "127.0.0.1"
+        ))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(be.getErrorCode()).isEqualTo("PAST_SLOT_NOT_ALLOWED");
+                });
+    }
+
+    @Test
+    @DisplayName("T24 [BR-08 biên]: Lễ tân đặt hộ slot còn 1 phút trước giờ kết thúc và slot > 30 ngày đều hợp lệ (CONFIRMED)")
+    void createAppointment_receptionistOneMinuteBeforeEndAndOver30Days_allowed() {
+        TimeSlot oneMinLeftSlot = TimeSlot.builder()
+                .id(508L)
+                .doctor(doctor)
+                .slotDate(TODAY)
+                .startTime(LocalTime.of(7, 31))
+                .endTime(LocalTime.of(8, 1))
+                .maxPatients(1)
+                .bookedCount(0)
+                .status(TimeSlotStatus.AVAILABLE)
+                .version(0L)
+                .build();
+        TimeSlot day40Slot = TimeSlot.builder()
+                .id(509L)
+                .doctor(doctor)
+                .slotDate(TODAY.plusDays(40))
+                .startTime(LocalTime.of(9, 0))
+                .endTime(LocalTime.of(9, 30))
+                .maxPatients(1)
+                .bookedCount(0)
+                .status(TimeSlotStatus.AVAILABLE)
+                .version(0L)
+                .build();
+
+        when(patientRepository.findWithUserById(100L)).thenReturn(Optional.of(patient));
+        when(doctorRepository.findWithDetailsById(300L)).thenReturn(Optional.of(doctor));
+        when(timeSlotRepository.findById(508L)).thenReturn(Optional.of(oneMinLeftSlot));
+        when(timeSlotRepository.findById(509L)).thenReturn(Optional.of(day40Slot));
+        when(userRepository.findById(20L)).thenReturn(Optional.of(receptionistUser));
+
+        AppointmentResponse resp1 = appointmentService.createAppointment(
+                new CreateAppointmentRequest(100L, 300L, 508L, null, null),
+                20L, Role.RECEPTIONIST, "127.0.0.1"
+        );
+        AppointmentResponse resp2 = appointmentService.createAppointment(
+                new CreateAppointmentRequest(100L, 300L, 509L, null, null),
+                20L, Role.RECEPTIONIST, "127.0.0.1"
+        );
+
+        assertThat(resp1.status()).isEqualTo(AppointmentStatus.CONFIRMED);
+        assertThat(resp2.status()).isEqualTo(AppointmentStatus.CONFIRMED);
+    }
+
+    @Test
+    @DisplayName("T24 [BR-06 & BR-09]: Chuyên khoa INACTIVE -> 400 DOCTOR_NOT_ACTIVE; lỗi DB appointment_code -> 409 APPOINTMENT_CODE_CONFLICT")
+    void createAppointment_inactiveSpecialtyAndCodeConstraintConflict() {
+        when(patientRepository.findByUserId(10L)).thenReturn(Optional.of(patient));
+        when(doctorRepository.findWithDetailsById(300L)).thenReturn(Optional.of(doctor));
+
+        doctor.getSpecialty().setIsActive(false);
+        assertThatThrownBy(() -> appointmentService.createAppointment(
+                new CreateAppointmentRequest(null, 300L, 500L, null, null),
+                10L, Role.PATIENT, "127.0.0.1"
+        ))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("DOCTOR_NOT_ACTIVE"));
+
+        doctor.getSpecialty().setIsActive(true);
+        when(timeSlotRepository.findById(500L)).thenReturn(Optional.of(futureSlot));
+        when(userRepository.findById(10L)).thenReturn(Optional.of(patientUser));
+        when(appointmentRepository.saveAndFlush(any(Appointment.class)))
+                .thenThrow(new DataIntegrityViolationException("duplicate key violates uk_appointments_appointment_code"));
+
+        assertThatThrownBy(() -> appointmentService.createAppointment(
+                new CreateAppointmentRequest(null, 300L, 500L, null, null),
+                10L, Role.PATIENT, "127.0.0.1"
+        ))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(be.getErrorCode()).isEqualTo("APPOINTMENT_CODE_CONFLICT");
+                });
     }
 }

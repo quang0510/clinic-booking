@@ -573,4 +573,121 @@ class AppointmentLifecycleServiceTest {
         assertThatThrownBy(() -> service.markNoShow(999L, null, 2L, Role.RECEPTIONIST, "127.0.0.1"))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
+
+    @Test
+    @DisplayName("T24 [BR-15 biên giây]: Đúng +15m00s check-in thường OK; +15m01s đòi lateOverride; +30m00s với override OK; +30m01s -> 400 CHECK_IN_TOO_LATE")
+    void checkIn_exact15And30MinuteSecondBoundaries() {
+        Appointment apt15Exact = buildAppointment(21L, AppointmentStatus.CONFIRMED, TODAY, LocalTime.of(9, 0), LocalTime.of(9, 30));
+        when(appointmentRepository.findWithDetailsById(21L)).thenReturn(Optional.of(apt15Exact));
+        when(appointmentRepository.findMaxQueueNumberByDoctorAndScheduleAndDate(200L, 300L, TODAY)).thenReturn(0);
+        when(appointmentRepository.saveAndFlush(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(receptionistUser));
+
+        // Đúng 09:15:00 -> KHÔNG cần lateOverride
+        AppointmentResponse resp15 = serviceAt(LocalDateTime.of(TODAY, LocalTime.of(9, 15, 0)))
+                .checkInAppointment(21L, new CheckInAppointmentRequest(false, null), 2L, Role.RECEPTIONIST, "127.0.0.1");
+        assertThat(resp15.status()).isEqualTo(AppointmentStatus.CHECKED_IN);
+        verify(appointmentNotificationService).notifyAppointmentCheckedIn(apt15Exact, false);
+
+        // 09:15:01 không bật override -> 400 CHECK_IN_LATE_CONFIRMATION_REQUIRED
+        Appointment apt15Plus1s = buildAppointment(22L, AppointmentStatus.CONFIRMED, TODAY, LocalTime.of(9, 0), LocalTime.of(9, 30));
+        when(appointmentRepository.findWithDetailsById(22L)).thenReturn(Optional.of(apt15Plus1s));
+        assertThatThrownBy(() -> serviceAt(LocalDateTime.of(TODAY, LocalTime.of(9, 15, 1)))
+                .checkInAppointment(22L, new CheckInAppointmentRequest(false, null), 2L, Role.RECEPTIONIST, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("CHECK_IN_LATE_CONFIRMATION_REQUIRED"));
+
+        // Đúng 09:30:00 có lateOverride=true -> OK
+        Appointment apt30Exact = buildAppointment(23L, AppointmentStatus.CONFIRMED, TODAY, LocalTime.of(9, 0), LocalTime.of(9, 30));
+        when(appointmentRepository.findWithDetailsById(23L)).thenReturn(Optional.of(apt30Exact));
+        AppointmentResponse resp30 = serviceAt(LocalDateTime.of(TODAY, LocalTime.of(9, 30, 0)))
+                .checkInAppointment(23L, new CheckInAppointmentRequest(true, "Bác sĩ đồng ý"), 2L, Role.RECEPTIONIST, "127.0.0.1");
+        assertThat(resp30.status()).isEqualTo(AppointmentStatus.CHECKED_IN);
+        verify(appointmentNotificationService).notifyAppointmentCheckedIn(apt30Exact, true);
+
+        // 09:30:01 dù có lateOverride=true -> 400 CHECK_IN_TOO_LATE
+        Appointment apt30Plus1s = buildAppointment(24L, AppointmentStatus.CONFIRMED, TODAY, LocalTime.of(9, 0), LocalTime.of(9, 30));
+        when(appointmentRepository.findWithDetailsById(24L)).thenReturn(Optional.of(apt30Plus1s));
+        assertThatThrownBy(() -> serviceAt(LocalDateTime.of(TODAY, LocalTime.of(9, 30, 1)))
+                .checkInAppointment(24L, new CheckInAppointmentRequest(true, "Quá hạn"), 2L, Role.RECEPTIONIST, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("CHECK_IN_TOO_LATE"));
+    }
+
+    @Test
+    @DisplayName("T24 [BR-15 Walk-in & BLOCKED]: Lịch đặt giữa slot (createdAt > slotStart) check-in được trước slotEnd; chặn slot BLOCKED/requiresReschedule")
+    void checkIn_walkInBookedMidSlotAndBlockedSlotGuards() {
+        Appointment walkInMidSlot = buildAppointment(25L, AppointmentStatus.CONFIRMED, TODAY, LocalTime.of(9, 0), LocalTime.of(9, 30));
+        walkInMidSlot.setCreatedAt(LocalDateTime.of(TODAY, LocalTime.of(9, 20)));
+        when(appointmentRepository.findWithDetailsById(25L)).thenReturn(Optional.of(walkInMidSlot));
+        when(appointmentRepository.findMaxQueueNumberByDoctorAndScheduleAndDate(200L, 300L, TODAY)).thenReturn(1);
+        when(appointmentRepository.saveAndFlush(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(receptionistUser));
+
+        // 09:25 (trễ 25p so với slotStart, nhưng createdAt=09:20 và chưa quá slotEnd 09:30) -> check-in không cần override
+        AppointmentResponse resp = serviceAt(LocalDateTime.of(TODAY, LocalTime.of(9, 25)))
+                .checkInAppointment(25L, null, 2L, Role.RECEPTIONIST, "127.0.0.1");
+        assertThat(resp.status()).isEqualTo(AppointmentStatus.CHECKED_IN);
+        assertThat(resp.queueNumber()).isEqualTo(2);
+
+        // Chặn check-in khi slot BLOCKED hoặc requiresReschedule=true
+        Appointment blockedApt = buildAppointment(26L, AppointmentStatus.CONFIRMED, TODAY, LocalTime.of(9, 0), LocalTime.of(9, 30));
+        blockedApt.setRequiresReschedule(Boolean.TRUE);
+        when(appointmentRepository.findWithDetailsById(26L)).thenReturn(Optional.of(blockedApt));
+
+        assertThatThrownBy(() -> serviceAt(LocalDateTime.of(TODAY, LocalTime.of(8, 50)))
+                .checkInAppointment(26L, null, 2L, Role.RECEPTIONIST, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(be.getErrorCode()).isEqualTo("SLOT_BLOCKED");
+                });
+    }
+
+    @Test
+    @DisplayName("T24 [BR-16 biên giây]: No-show thủ công đúng +15m00s bị chặn NO_SHOW_TOO_EARLY; +15m01s hợp lệ; chặn slot BLOCKED; auto-no-show bỏ qua requiresReschedule")
+    void noShow_exact15MinuteBoundaryBlockedGuardAndAutoSkip() {
+        Appointment apt = buildAppointment(27L, AppointmentStatus.CONFIRMED, TODAY, LocalTime.of(9, 0), LocalTime.of(9, 30));
+        when(appointmentRepository.findWithDetailsById(27L)).thenReturn(Optional.of(apt));
+
+        // Đúng 09:15:00 -> chưa "quá 15 phút" -> 400 NO_SHOW_TOO_EARLY
+        assertThatThrownBy(() -> serviceAt(LocalDateTime.of(TODAY, LocalTime.of(9, 15, 0)))
+                .markNoShow(27L, null, 2L, Role.RECEPTIONIST, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("NO_SHOW_TOO_EARLY"));
+
+        // 09:15:01 -> quá 15 phút -> 200 NO_SHOW
+        when(appointmentRepository.saveAndFlush(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(receptionistUser));
+        AppointmentResponse resp = serviceAt(LocalDateTime.of(TODAY, LocalTime.of(9, 15, 1)))
+                .markNoShow(27L, null, 2L, Role.RECEPTIONIST, "127.0.0.1");
+        assertThat(resp.status()).isEqualTo(AppointmentStatus.NO_SHOW);
+
+        // Lịch bị ảnh hưởng bác sĩ nghỉ -> chặn đánh dấu NO_SHOW thủ công (409 SLOT_BLOCKED)
+        Appointment leaveApt = buildAppointment(28L, AppointmentStatus.CONFIRMED, TODAY, LocalTime.of(9, 0), LocalTime.of(9, 30));
+        leaveApt.getTimeSlot().setStatus(TimeSlotStatus.BLOCKED);
+        when(appointmentRepository.findWithDetailsById(28L)).thenReturn(Optional.of(leaveApt));
+        assertThatThrownBy(() -> serviceAt(LocalDateTime.of(TODAY, LocalTime.of(9, 25)))
+                .markNoShow(28L, null, 2L, Role.RECEPTIONIST, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(be.getErrorCode()).isEqualTo("SLOT_BLOCKED");
+                });
+
+        // Auto no-show tự lọc an toàn bỏ qua requiresReschedule=true và slot BLOCKED ngay cả khi repo trả về
+        Appointment eligible = buildAppointment(29L, AppointmentStatus.CONFIRMED, TODAY, LocalTime.of(9, 0), LocalTime.of(9, 30));
+        Appointment requiresReschedule = buildAppointment(30L, AppointmentStatus.CONFIRMED, TODAY, LocalTime.of(9, 0), LocalTime.of(9, 30));
+        requiresReschedule.setRequiresReschedule(Boolean.TRUE);
+        when(appointmentRepository.findOverdueAppointmentsForAutoNoShow(AppointmentStatus.CONFIRMED, TODAY, LocalTime.of(9, 5)))
+                .thenReturn(List.of(eligible, requiresReschedule, leaveApt));
+
+        int marked = serviceAt(LocalDateTime.of(TODAY, LocalTime.of(9, 35))).autoMarkNoShowAppointments();
+        assertThat(marked).isEqualTo(1);
+        assertThat(eligible.getStatus()).isEqualTo(AppointmentStatus.NO_SHOW);
+        assertThat(requiresReschedule.getStatus()).isEqualTo(AppointmentStatus.CONFIRMED);
+        assertThat(leaveApt.getStatus()).isEqualTo(AppointmentStatus.CONFIRMED);
+    }
 }

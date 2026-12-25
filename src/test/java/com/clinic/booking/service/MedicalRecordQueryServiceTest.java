@@ -397,6 +397,36 @@ class MedicalRecordQueryServiceTest {
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
+    @Test
+    @DisplayName("T24 [BR-18 biên]: Bệnh nhân xem EMR khi buổi khám đang CHECKED_IN (chưa COMPLETED) -> 404; Bác sĩ từng lập EMR xem lại được")
+    void getMedicalRecord_patientCannotViewDraftCheckedInAndDoctorWithPastRecordAuthorized() {
+        MedicalRecord draftRecord = buildRecord(305L, 3005L, "APT-005", LocalDate.of(2026, 12, 24), "Chẩn đoán nháp");
+        draftRecord.getAppointment().setStatus(AppointmentStatus.CHECKED_IN);
+        draftRecord.getAppointment().setCompletedAt(null);
+
+        when(appointmentRepository.findWithDetailsById(3005L)).thenReturn(Optional.of(draftRecord.getAppointment()));
+        when(patientRepository.findByUserId(20L)).thenReturn(Optional.of(patientX));
+
+        // Bệnh nhân chưa được xem khi lịch chưa COMPLETED
+        assertThatThrownBy(() -> medicalRecordService.getMedicalRecordByAppointmentId(3005L, 20L, Role.PATIENT, "127.0.0.1"))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        // Bác sĩ không còn lịch hẹn mới nhưng từng lập EMR cho bệnh nhân -> vẫn xem được lịch sử theo BR-18
+        when(doctorRepository.findWithDetailsByUserId(10L)).thenReturn(Optional.of(assignedDoctor));
+        when(patientRepository.existsById(200L)).thenReturn(true);
+        when(appointmentRepository.existsByPatientIdAndDoctorIdAndStatusIn(eq(200L), eq(100L), anyCollection())).thenReturn(false);
+        when(medicalRecordRepository.existsByPatientIdAndDoctorId(200L, 100L)).thenReturn(true);
+        when(medicalRecordRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(draftRecord), PageRequest.of(0, 20), 1));
+        when(prescriptionRepository.findByMedicalRecordIdInOrderByMedicalRecordIdAscIdAsc(List.of(305L)))
+                .thenReturn(List.of());
+
+        PageResponse<MedicalRecordResponse> history = medicalRecordService.getPatientMedicalRecords(
+                200L, null, null, 0, 20, 10L, Role.DOCTOR, "127.0.0.1"
+        );
+        assertThat(history.totalElements()).isEqualTo(1);
+    }
+
     private MedicalRecord buildRecord(Long recordId, Long appointmentId, String code, LocalDate visitDate, String diagnosis) {
         TimeSlot slot = TimeSlot.builder()
                 .id(appointmentId + 1000)

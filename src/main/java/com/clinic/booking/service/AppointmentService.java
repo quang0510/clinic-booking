@@ -30,7 +30,10 @@ import com.clinic.booking.repository.PatientRepository;
 import com.clinic.booking.repository.TimeSlotRepository;
 import com.clinic.booking.repository.UserRepository;
 import com.clinic.booking.util.SqlLikeUtils;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.OptimisticLockException;
+import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -113,6 +116,9 @@ public class AppointmentService {
     private final SystemAuditService systemAuditService;
     private final AppointmentStateMachine appointmentStateMachine;
     private final Clock clinicClock;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Transactional
     public AppointmentResponse createAppointment(
@@ -372,8 +378,7 @@ public class AppointmentService {
         appointmentStateMachine.validateTransition(previousStatus, AppointmentStatus.CANCELLED);
 
         LocalDateTime now = LocalDateTime.now(clinicClock);
-        TimeSlot slot = timeSlotRepository.findByIdForUpdate(appointment.getTimeSlot().getId())
-                .orElse(appointment.getTimeSlot());
+        TimeSlot slot = lockAndRefreshManagedSlot(appointment.getTimeSlot());
         LocalDateTime slotStart = LocalDateTime.of(slot.getSlotDate(), slot.getStartTime());
         LocalDateTime slotEnd = LocalDateTime.of(slot.getSlotDate(), slot.getEndTime());
 
@@ -499,7 +504,7 @@ public class AppointmentService {
         TimeSlot oldSlot;
         TimeSlot newSlot;
         if (oldSlotId < newSlotId) {
-            oldSlot = timeSlotRepository.findByIdForUpdate(oldSlotId).orElse(currentOldSlot);
+            oldSlot = lockAndRefreshManagedSlot(currentOldSlot);
             newSlot = timeSlotRepository.findByIdForUpdate(newSlotId)
                     .or(() -> timeSlotRepository.findWithDoctorDetailsById(newSlotId))
                     .orElseThrow(() -> new ResourceNotFoundException(
@@ -511,7 +516,7 @@ public class AppointmentService {
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "Không tìm thấy khung giờ khám mới với mã " + newSlotId
                     ));
-            oldSlot = timeSlotRepository.findByIdForUpdate(oldSlotId).orElse(currentOldSlot);
+            oldSlot = lockAndRefreshManagedSlot(currentOldSlot);
         }
 
         LocalDateTime oldSlotEnd = LocalDateTime.of(oldSlot.getSlotDate(), oldSlot.getEndTime());
@@ -709,8 +714,7 @@ public class AppointmentService {
         appointmentStateMachine.validateTransitionOrConflict(previousStatus, AppointmentStatus.REJECTED);
 
         LocalDateTime now = LocalDateTime.now(clinicClock);
-        TimeSlot slot = timeSlotRepository.findByIdForUpdate(appointment.getTimeSlot().getId())
-                .orElse(appointment.getTimeSlot());
+        TimeSlot slot = lockAndRefreshManagedSlot(appointment.getTimeSlot());
         LocalDateTime slotEnd = LocalDateTime.of(slot.getSlotDate(), slot.getEndTime());
 
         releaseSlotWithOptimisticLock(slot, slotEnd, now);
@@ -1057,6 +1061,15 @@ public class AppointmentService {
             );
         }
         return (currentMax != null ? currentMax : 0) + 1;
+    }
+
+    private TimeSlot lockAndRefreshManagedSlot(TimeSlot slot) {
+        if (entityManager != null && slot != null && entityManager.contains(slot)) {
+            // Làm mới trực tiếp từ DB dưới khóa PESSIMISTIC_WRITE để tránh stale L1 cache gây OptimisticLockException giả
+            entityManager.refresh(slot, LockModeType.PESSIMISTIC_WRITE);
+            return slot;
+        }
+        return timeSlotRepository.findByIdForUpdate(slot.getId()).orElse(slot);
     }
 
     private Appointment saveAppointmentOptimistically(Appointment appointment) {

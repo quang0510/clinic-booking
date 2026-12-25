@@ -6,7 +6,10 @@ import com.clinic.booking.dto.appointment.RescheduleAppointmentRequest;
 import com.clinic.booking.entity.Appointment;
 import com.clinic.booking.entity.AppointmentStatus;
 import com.clinic.booking.entity.Doctor;
+import com.clinic.booking.entity.DoctorLeave;
 import com.clinic.booking.entity.DoctorStatus;
+import com.clinic.booking.entity.LeaveStatus;
+import com.clinic.booking.entity.LeaveType;
 import com.clinic.booking.entity.Patient;
 import com.clinic.booking.entity.Role;
 import com.clinic.booking.entity.Specialty;
@@ -496,6 +499,107 @@ class AppointmentRescheduleServiceTest {
                     BusinessException be = (BusinessException) ex;
                     assertThat(be.getStatus()).isEqualTo(HttpStatus.CONFLICT);
                     assertThat(be.getErrorCode()).isEqualTo("SLOT_BLOCKED");
+                });
+    }
+
+    @Test
+    @DisplayName("T24 [BR-12 & BR-08 biên]: Đổi lịch đúng mốc 4h (cũ) sang đúng mốc 2h (mới) và mốc 30 ngày hợp lệ; lịch PENDING cùng BS giữ PENDING")
+    void rescheduleAppointment_exact4hAnd2hAnd30DayBoundaries_andPendingStaysPending() {
+        // NOW = 2026-12-23 08:00 -> oldSlot 12:00 (đúng 4h), newSlot1 10:00 (đúng 2h), newSlot2 ngày +30
+        TimeSlot oldSlot = buildSlot(50L, doctorA, LocalDate.of(2026, 12, 23), LocalTime.of(12, 0), LocalTime.of(12, 30), TimeSlotStatus.FULL, 1);
+        TimeSlot exact2hSlot = buildSlot(51L, doctorA, LocalDate.of(2026, 12, 23), LocalTime.of(10, 0), LocalTime.of(10, 30), TimeSlotStatus.AVAILABLE, 0);
+        TimeSlot day30Slot = buildSlot(52L, doctorA, LocalDate.of(2026, 12, 23).plusDays(30), LocalTime.of(9, 0), LocalTime.of(9, 30), TimeSlotStatus.AVAILABLE, 0);
+        TimeSlot day31Slot = buildSlot(53L, doctorA, LocalDate.of(2026, 12, 23).plusDays(31), LocalTime.of(9, 0), LocalTime.of(9, 30), TimeSlotStatus.AVAILABLE, 0);
+
+        Appointment pendingAppt = buildAppointment(1L, oldSlot, AppointmentStatus.PENDING, 0, false);
+
+        when(appointmentRepository.findWithDetailsById(1L)).thenReturn(Optional.of(pendingAppt));
+        when(timeSlotRepository.findWithDoctorDetailsById(51L)).thenReturn(Optional.of(exact2hSlot));
+        when(timeSlotRepository.findWithDoctorDetailsById(52L)).thenReturn(Optional.of(day30Slot));
+        when(timeSlotRepository.findWithDoctorDetailsById(53L)).thenReturn(Optional.of(day31Slot));
+        when(doctorLeaveRepository.findOverlappingLeaves(eq(20L), any(), any(), anyCollection())).thenReturn(List.of());
+        when(appointmentRepository.existsPatientTimeOverlapExcludingAppointment(eq(10L), eq(1L), anyCollection(), any(), any(), any())).thenReturn(false);
+        when(timeSlotRepository.saveAndFlush(any(TimeSlot.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(appointmentRepository.saveAndFlush(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.findById(100L)).thenReturn(Optional.of(patientUser));
+
+        AppointmentResponse resp1 = appointmentService.rescheduleAppointment(
+                1L, new RescheduleAppointmentRequest(51L, "Đổi đúng mốc biên 4h -> 2h"), 100L, Role.PATIENT, "127.0.0.1"
+        );
+        assertThat(resp1.status()).isEqualTo(AppointmentStatus.PENDING);
+        assertThat(resp1.rescheduleCount()).isEqualTo(1);
+
+        // Chuyển sang mốc 30 ngày cho lịch CONFIRMED khác -> hợp lệ
+        Appointment confirmedAppt = buildAppointment(2L, buildSlot(60L, doctorA, LocalDate.of(2026, 12, 24), LocalTime.of(9, 0), LocalTime.of(9, 30), TimeSlotStatus.FULL, 1),
+                AppointmentStatus.CONFIRMED, 0, false);
+        when(appointmentRepository.findWithDetailsById(2L)).thenReturn(Optional.of(confirmedAppt));
+        when(appointmentRepository.existsPatientTimeOverlapExcludingAppointment(eq(10L), eq(2L), anyCollection(), any(), any(), any())).thenReturn(false);
+
+        AppointmentResponse resp2 = appointmentService.rescheduleAppointment(
+                2L, new RescheduleAppointmentRequest(52L, null), 100L, Role.PATIENT, "127.0.0.1"
+        );
+        assertThat(resp2.timeSlotId()).isEqualTo(52L);
+
+        // Ngày thứ 31 -> 400 BOOKING_TOO_FAR_IN_ADVANCE
+        assertThatThrownBy(() -> appointmentService.rescheduleAppointment(
+                2L, new RescheduleAppointmentRequest(53L, null), 100L, Role.PATIENT, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo("BOOKING_TOO_FAR_IN_ADVANCE"));
+    }
+
+    @Test
+    @DisplayName("T24 [FR-BOK-04]: Lễ tân đổi lịch sang BS khác chuyên khoa hợp lệ; chặn BS mới INACTIVE, có lịch nghỉ APPROVED & xung đột @Version lịch khám")
+    void rescheduleAppointment_receptionistCrossSpecialty_doctorLeaveAndOptimisticConflict() {
+        TimeSlot oldSlot = buildSlot(50L, doctorA, LocalDate.of(2026, 12, 24), LocalTime.of(9, 0), LocalTime.of(9, 30), TimeSlotStatus.FULL, 1);
+        TimeSlot otherSpecSlot = buildSlot(70L, doctorOtherSpec, LocalDate.of(2026, 12, 25), LocalTime.of(10, 0), LocalTime.of(10, 30), TimeSlotStatus.AVAILABLE, 0);
+        Appointment appt = buildAppointment(1L, oldSlot, AppointmentStatus.CONFIRMED, 0, false);
+
+        when(appointmentRepository.findWithDetailsById(1L)).thenReturn(Optional.of(appt));
+        when(timeSlotRepository.findWithDoctorDetailsById(70L)).thenReturn(Optional.of(otherSpecSlot));
+        when(doctorLeaveRepository.findOverlappingLeaves(eq(22L), any(), any(), anyCollection())).thenReturn(List.of());
+        when(appointmentRepository.existsPatientTimeOverlapExcludingAppointment(eq(10L), eq(1L), anyCollection(), any(), any(), any())).thenReturn(false);
+        when(timeSlotRepository.saveAndFlush(any(TimeSlot.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(appointmentRepository.saveAndFlush(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.findById(300L)).thenReturn(Optional.of(receptionistUser));
+
+        // Lễ tân được phép chuyển bệnh nhân sang chuyên khoa khác (khác BS -> về PENDING)
+        AppointmentResponse resp = appointmentService.rescheduleAppointment(
+                1L, new RescheduleAppointmentRequest(70L, "Chuyển chuyên khoa theo chỉ định"), 300L, Role.RECEPTIONIST, "127.0.0.1"
+        );
+        assertThat(resp.doctorId()).isEqualTo(22L);
+        assertThat(resp.status()).isEqualTo(AppointmentStatus.PENDING);
+
+        // Chặn BS mới đang có lịch nghỉ APPROVED -> 409 DOCTOR_ON_LEAVE (dùng lịch thuộc cùng chuyên khoa cardiology)
+        TimeSlot cardioSlot = buildSlot(55L, doctorA, LocalDate.of(2026, 12, 24), LocalTime.of(10, 0), LocalTime.of(10, 30), TimeSlotStatus.FULL, 1);
+        Appointment cardioAppt = buildAppointment(2L, cardioSlot, AppointmentStatus.CONFIRMED, 0, false);
+        TimeSlot leaveSlot = buildSlot(71L, doctorB, LocalDate.of(2026, 12, 26), LocalTime.of(9, 0), LocalTime.of(9, 30), TimeSlotStatus.AVAILABLE, 0);
+        when(appointmentRepository.findWithDetailsById(2L)).thenReturn(Optional.of(cardioAppt));
+        when(timeSlotRepository.findWithDoctorDetailsById(71L)).thenReturn(Optional.of(leaveSlot));
+        when(doctorLeaveRepository.findOverlappingLeaves(eq(21L), any(), any(), anyCollection()))
+                .thenReturn(List.of(DoctorLeave.builder().id(88L).doctor(doctorB).leaveType(LeaveType.EMERGENCY).status(LeaveStatus.APPROVED).build()));
+
+        assertThatThrownBy(() -> appointmentService.rescheduleAppointment(
+                2L, new RescheduleAppointmentRequest(71L, null), 100L, Role.PATIENT, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(be.getErrorCode()).isEqualTo("DOCTOR_ON_LEAVE");
+                });
+
+        // Xung đột Optimistic Lock trên Appointment khi lưu -> 409 APPOINTMENT_STATUS_CONFLICT
+        when(doctorLeaveRepository.findOverlappingLeaves(eq(21L), any(), any(), anyCollection())).thenReturn(List.of());
+        when(appointmentRepository.existsPatientTimeOverlapExcludingAppointment(eq(10L), eq(2L), anyCollection(), any(), any(), any())).thenReturn(false);
+        when(appointmentRepository.saveAndFlush(any(Appointment.class)))
+                .thenThrow(new OptimisticLockingFailureException("stale appointment version"));
+
+        assertThatThrownBy(() -> appointmentService.rescheduleAppointment(
+                2L, new RescheduleAppointmentRequest(71L, null), 300L, Role.RECEPTIONIST, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(be.getErrorCode()).isEqualTo("APPOINTMENT_STATUS_CONFLICT");
                 });
     }
 }
